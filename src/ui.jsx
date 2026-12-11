@@ -1,0 +1,161 @@
+import { dueState, formatDue } from './dates'
+
+// "daloy" written in Baybayin (da · lo · y + virama), shown as plain text
+export function BaybayinMark({ size = 20 }) {
+  return (
+    <span className="baybayin" style={{ fontSize: size }} aria-hidden="true">
+      ᜇᜎᜓᜌ᜔
+    </span>
+  )
+}
+
+// Muted tints for avatars and labels; text on them is always dark
+const PASTELS = ['#cfe3ea', '#d8dff0', '#d5e8df', '#e6dcea', '#efe0d2', '#dfe8d3', '#ece4c9', '#e4dde4']
+
+export function SunIcon({ size = 15 }) {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path
+        d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  )
+}
+
+export function MoonIcon({ size = 15 }) {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <path
+        d="M13.5 9.6A5.8 5.8 0 1 1 6.4 2.5a4.6 4.6 0 0 0 7.1 7.1z"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+export function SearchIcon({ size = 15 }) {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M10.5 10.5L14 14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function hash(str) {
+  let h = 0
+  for (const ch of str) h = (h * 31 + ch.codePointAt(0)) | 0
+  return Math.abs(h)
+}
+
+const pastelFor = (str) => PASTELS[hash(str) % PASTELS.length]
+
+const initials = (name) =>
+  name
+    .trim()
+    .split(/\s+/)
+    .map((w) => w[0])
+    .slice(0, 2)
+    .join('')
+    .toUpperCase()
+
+export function Avatar({ name, size = 24, active = false }) {
+  if (!name) {
+    return (
+      <span className="avatar empty" style={{ width: size, height: size }} title="Unassigned" aria-label="Unassigned">
+        <svg viewBox="0 0 16 16" width={size * 0.6} height={size * 0.6} aria-hidden="true">
+          <circle cx="8" cy="5.5" r="3" fill="currentColor" />
+          <path d="M2.5 14c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5z" fill="currentColor" />
+        </svg>
+      </span>
+    )
+  }
+  return (
+    <span
+      className={`avatar${active ? ' active' : ''}`}
+      style={{ width: size, height: size, background: pastelFor(name), fontSize: size * 0.42 }}
+      title={name}
+    >
+      {initials(name)}
+    </span>
+  )
+}
+
+const TYPE_META = {
+  task: { label: 'Task', color: '#5470d6' },
+  story: { label: 'Story', color: '#2f9e7a' },
+  bug: { label: 'Bug', color: '#d0556f' },
+}
+
+export const typeLabel = (t) => TYPE_META[t]?.label ?? t
+
+export function TypeIcon({ type, size = 16 }) {
+  const meta = TYPE_META[type] ?? TYPE_META.task
+  return (
+    <svg className="type-icon" viewBox="0 0 16 16" width={size} height={size} role="img" aria-label={meta.label}>
+      <title>{meta.label}</title>
+      <rect width="16" height="16" rx="4.5" fill={meta.color} />
+      {type === 'story' && <path d="M5.5 4h5v8L8 10.2 5.5 12z" fill="#fff" />}
+      {type === 'bug' && <circle cx="8" cy="8" r="3" fill="#fff" />}
+      {(type === 'task' || !TYPE_META[type]) && (
+        <path d="M4.6 8.3l2.2 2.2 4.6-4.8" stroke="#fff" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+      )}
+    </svg>
+  )
+}
+
+const PRIORITY_META = {
+  highest: { label: 'Highest', color: '#e11d48', d: 'M4 9.5l4-3.5 4 3.5M4 6l4-3.5L12 6' },
+  high: { label: 'High', color: '#f43f5e', d: 'M4 10l4-4 4 4' },
+  medium: { label: 'Medium', color: '#c2620a', d: 'M3.5 6.5h9M3.5 9.5h9' },
+  low: { label: 'Low', color: '#2563eb', d: 'M4 6l4 4 4-4' },
+  lowest: { label: 'Lowest', color: '#3b82f6', d: 'M4 6.5l4 3.5 4-3.5M4 10l4 3.5 4-3.5' },
+}
+
+export const priorityLabel = (p) => PRIORITY_META[p]?.label ?? p
+
+export function PriorityIcon({ priority, size = 16 }) {
+  const meta = PRIORITY_META[priority] ?? PRIORITY_META.medium
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} role="img" aria-label={`${meta.label} priority`}>
+      <title>{`${meta.label} priority`}</title>
+      <path d={meta.d} stroke={meta.color} strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+export function CalendarIcon({ size = 16 }) {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <rect x="2.5" y="3.5" width="11" height="10" rx="2" stroke="currentColor" strokeWidth="1.6" fill="none" />
+      <path d="M2.5 6.8h11M5.5 2v3M10.5 2v3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+export function DueChip({ date, done = false }) {
+  if (!date) return null
+  const state = done ? '' : dueState(date)
+  const note = { overdue: ' (overdue)', today: ' (today)' }[state] ?? ''
+  return (
+    <span className={`due${state ? ` ${state}` : ''}`} title={`Due ${formatDue(date, true)}${note}`}>
+      <CalendarIcon size={13} />
+      {formatDue(date)}
+    </span>
+  )
+}
+
+export function Label({ text }) {
+  return (
+    <span className="label" style={{ background: pastelFor(text) }}>
+      {text}
+    </span>
+  )
+}
