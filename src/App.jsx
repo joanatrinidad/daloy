@@ -4,6 +4,7 @@ import { IssueModal, ProjectModal } from './Modals'
 import ProjectIcon from './ProjectIcons'
 import Scenery from './Scenery'
 import { useProjects } from './store'
+import { CopyLocalBoard, LoadingScreen, OfflineScreen, SaveError } from './SyncNotices'
 import { DECOR, useTheme } from './theme'
 import {
   Avatar,
@@ -134,7 +135,7 @@ function ListView({ project, matches, onOpen, decor }) {
 }
 
 export default function App() {
-  const [state, dispatch] = useProjects()
+  const [state, dispatch, sync] = useProjects()
   const [theme, toggleTheme] = useTheme()
   const decor = DECOR[theme]
   const [view, setView] = useState('board')
@@ -205,6 +206,10 @@ export default function App() {
 
   const statusOf = (cardId) => project.columns.find((c) => c.cardIds.includes(cardId))?.id
 
+  const copyBanner = sync.status === 'ready' && sync.localBoard && (
+    <CopyLocalBoard board={sync.localBoard} onCopy={sync.copyLocalBoard} onSkip={sync.skipLocalBoard} />
+  )
+
   return (
     <div className="app">
       <Scenery />
@@ -234,7 +239,7 @@ export default function App() {
         <span className="spacer" />
         <button
           className="btn primary"
-          disabled={!project}
+          disabled={!project || sync.status !== 'ready'}
           aria-label="Bagong gawain"
           title="Bagong gawain"
           onClick={() => setModal({ kind: 'issue', status: 'todo' })}
@@ -265,15 +270,22 @@ export default function App() {
       {drawer && <div className="drawer-backdrop" aria-hidden="true" onClick={() => setDrawer(false)} />}
 
       <main className="content">
-        {!project ? (
-          <div className="empty-state">
-            <BaybayinMark size={40} />
-            <h1>Wala pang proyekto</h1>
-            <p>Gumawa ng unang proyekto at hayaang dumaloy ang mga gawain.</p>
-            <button className="btn primary" onClick={() => setModal({ kind: 'project', editing: false })}>
-              Gumawa ng proyekto
-            </button>
-          </div>
+        {sync.status === 'loading' ? (
+          <LoadingScreen />
+        ) : sync.status === 'offline' ? (
+          <OfflineScreen reason={sync.offlineReason} onRetry={sync.retry} />
+        ) : !project ? (
+          <>
+            {copyBanner}
+            <div className="empty-state">
+              <BaybayinMark size={40} />
+              <h1>Wala pang proyekto</h1>
+              <p>Gumawa ng unang proyekto at hayaang dumaloy ang mga gawain.</p>
+              <button className="btn primary" onClick={() => setModal({ kind: 'project', editing: false })}>
+                Gumawa ng proyekto
+              </button>
+            </div>
+          </>
         ) : (
           <>
             <div className={`project-bar${searching ? ' searching' : ''}`}>
@@ -362,6 +374,8 @@ export default function App() {
               </div>
             </div>
 
+            {copyBanner}
+
             {view === 'board' ? (
               <Board
                 project={project}
@@ -378,6 +392,8 @@ export default function App() {
           </>
         )}
       </main>
+
+      {sync.error && <SaveError message={sync.error} onDismiss={sync.clearError} />}
 
       {modal?.kind === 'issue' && project && (
         <IssueModal

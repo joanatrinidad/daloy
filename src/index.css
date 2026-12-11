@@ -632,6 +632,27 @@ input, select, textarea { font: inherit; color: inherit; }
   font-size: calc(1rem * var(--display-scale));
 }
 .empty-state p { color: var(--text-muted); }
+.empty-state code { font-size: 0.9em; padding: 1px 6px; border-radius: 6px; background: var(--hover); color: var(--text); }
+
+/* ---------- server sync ---------- */
+/* A save that failed: stays until dismissed */
+.sync-toast {
+  position: fixed; left: 50%; bottom: 20px; z-index: 30; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100vw - 32px);
+  padding: 10px 10px 10px 16px; border-radius: var(--radius); border: 1px solid var(--danger);
+  background: var(--paper); color: var(--danger-text); box-shadow: var(--shadow-lg);
+  animation: pop 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.sync-toast .icon-btn { flex: none; }
+/* Offer to copy a board saved in this browser */
+.copy-banner {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; margin: 0 0 20px;
+  padding: 12px 16px; border-radius: var(--radius); border: 1px solid var(--accent);
+  background: var(--accent-soft); color: var(--text);
+}
+.copy-banner p { flex: 1 1 280px; font-size: 0.875rem; color: var(--text-muted); }
+.copy-banner strong { color: var(--text); font-weight: 600; }
+.copy-banner-actions { display: flex; gap: 8px; }
 
 /* ---------- modals & forms ---------- */
 .backdrop {

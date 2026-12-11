@@ -1,20 +1,20 @@
-import { useEffect, useReducer } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { arrayMove } from '@dnd-kit/sortable'
+import { api } from './api'
 import { EMOJI_TO_ICON } from './ProjectIcons'
+import { STATUSES } from './constants'
 
-const KEY = 'daloy-projects-v1'
-// Same data under the app's old name; read once, then moved to KEY
+export { STATUSES, TYPES, PRIORITIES } from './constants'
+
+// The board lives on the server now. These only remain to find a board saved
+// in this browser by an older version, so it can be copied to the server.
+const LOCAL_KEY = 'daloy-projects-v1'
 const OLD_KEY = 'kanban-projects-v1'
 const LEGACY_KEY = 'kanban-board-v1'
-
-export const STATUSES = [
-  { id: 'todo', title: 'To Do' },
-  { id: 'doing', title: 'In Progress' },
-  { id: 'review', title: 'In Review' },
-  { id: 'done', title: 'Done' },
-]
-export const TYPES = ['task', 'story', 'bug']
-export const PRIORITIES = ['highest', 'high', 'medium', 'low', 'lowest']
+// Set once the person has copied (or chosen not to copy) that board
+export const MOVED_KEY = 'daloy-moved-to-server'
+// Which project was open, so a reload comes back to it
+export const ACTIVE_KEY = 'daloy-active-project'
 
 const uid = () => crypto.randomUUID()
 
@@ -28,9 +28,9 @@ export function deriveKey(name, taken = []) {
   return key
 }
 
-function emptyProject({ name, key, icon }) {
+function emptyProject({ id, name, key, icon }) {
   return {
-    id: uid(),
+    id,
     name,
     key,
     icon,
@@ -46,9 +46,11 @@ const findColumn = (project, cardId) => project.columns.find((c) => c.cardIds.in
 function boardReducer(project, action) {
   switch (action.type) {
     case 'ADD_CARD': {
-      const id = uid()
+      const id = action.id
       const card = {
         id,
+        // The server picks the real key; this guess is almost always the same
+        // and is replaced by CARD_SAVED when the server answers
         key: `${project.key}-${project.nextNum}`,
         title: '',
         description: '',
@@ -69,6 +71,7 @@ function boardReducer(project, action) {
       }
     }
     case 'UPDATE_CARD': {
+      if (!project.cards[action.id]) return project
       const { status, ...patch } = action.patch
       const next = {
         ...project,
@@ -134,47 +137,16 @@ function boardReducer(project, action) {
   }
 }
 
-function seedProject(base, cards) {
-  return cards.reduce(
-    (p, { status, ...fields }) => boardReducer(p, { type: 'ADD_CARD', columnId: status, fields }),
-    emptyProject(base),
-  )
+// Keeps the open project if it still exists, else opens the first one
+function withActive(projects, activeId) {
+  return { projects, activeId: projects.some((p) => p.id === activeId) ? activeId : (projects[0]?.id ?? null) }
 }
 
-function seed() {
-  const bunny = seedProject({ name: 'Midnight Plans', key: 'MID', icon: 'kubo' }, [
-    { status: 'todo', title: 'Design the onboarding screens', type: 'story', priority: 'high', assignee: 'Joana', labels: ['design'] },
-    { status: 'todo', title: 'Login button does nothing on Safari', type: 'bug', priority: 'highest', assignee: 'Alex Kim', labels: ['frontend'] },
-    { status: 'todo', title: 'Write release notes', type: 'task', priority: 'low', labels: ['docs'] },
-    { status: 'doing', title: 'Add drag and drop to the board', type: 'story', priority: 'medium', assignee: 'Joana', labels: ['frontend'] },
-    { status: 'doing', title: 'Set up the CI pipeline', type: 'task', priority: 'medium', assignee: 'Mika Reyes' },
-    { status: 'review', title: 'Pastel color palette', type: 'task', priority: 'low', assignee: 'Alex Kim', labels: ['design'] },
-    { status: 'done', title: 'Set up project', type: 'task', priority: 'medium', assignee: 'Joana' },
-  ])
-  const garden = seedProject({ name: 'Candy Club', key: 'CC', icon: 'mango' }, [
-    { status: 'todo', title: 'Order tulip bulbs', type: 'task', priority: 'medium', assignee: 'Mika Reyes' },
-    { status: 'doing', title: 'Plan the spring meetup', type: 'story', priority: 'high', labels: ['events'] },
-  ])
-  return { projects: [bunny, garden], activeId: bunny.id }
-}
-
-// Bring a board saved by the old single-board version into a project
-function migrateLegacy(raw) {
-  const old = JSON.parse(raw)
-  const map = { todo: 'todo', doing: 'doing', done: 'done' }
-  const cards = []
-  for (const col of old.columns ?? []) {
-    for (const id of col.cardIds) {
-      const c = old.cards?.[id]
-      if (c) cards.push({ status: map[col.id] ?? 'todo', title: c.title })
-    }
-  }
-  const p = seedProject({ name: 'My Board', key: 'MB', icon: 'palm' }, cards)
-  return { projects: [p], activeId: p.id }
-}
-
-function reducer(state, action) {
+export function reducer(state, action) {
   switch (action.type) {
+    // The whole board, fresh from the server
+    case 'LOADED':
+      return withActive(action.projects, action.activeId ?? state.activeId)
     case 'CREATE_PROJECT': {
       const p = emptyProject(action.project)
       return { projects: [...state.projects, p], activeId: p.id }
@@ -191,8 +163,19 @@ function reducer(state, action) {
     }
     case 'SELECT_PROJECT':
       return { ...state, activeId: action.id }
-    case 'RESET':
-      return seed()
+    // The server's copy of a new card: has the real key
+    case 'CARD_SAVED':
+      return {
+        ...state,
+        projects: state.projects.map((p) => {
+          if (p.id !== action.projectId || !p.cards[action.card.id]) return p
+          const { status: _status, ...card } = action.card
+          return { ...p, cards: { ...p.cards, [card.id]: card } }
+        }),
+      }
+    // A drag finished: nothing changes on screen, but the order gets saved
+    case 'DRAG_END':
+      return state
     default: {
       // Board actions apply to the active project
       const projects = state.projects.map((p) => (p.id === state.activeId ? boardReducer(p, action) : p))
@@ -201,36 +184,248 @@ function reducer(state, action) {
   }
 }
 
-function load() {
-  try {
-    const raw = localStorage.getItem(KEY) ?? localStorage.getItem(OLD_KEY)
-    if (raw) {
-      const parsed = JSON.parse(raw)
-      if (Array.isArray(parsed.projects)) {
-        // Swap emojis saved by older versions for their drawn icon
-        parsed.projects = parsed.projects.map(({ emoji, ...p }) =>
-          p.icon ? p : { ...p, icon: EMOJI_TO_ICON[emoji] ?? 'palm' },
-        )
-        return parsed
-      }
-    }
-    const legacy = localStorage.getItem(LEGACY_KEY)
-    if (legacy) return migrateLegacy(legacy)
-  } catch {
-    /* fall through to demo data */
+// Gives new projects and cards their id here, before the reducer runs, so the
+// same id goes to the screen and to the server
+function withNewIds(action) {
+  if (action.type === 'CREATE_PROJECT' && !action.project.id) {
+    return { ...action, project: { ...action.project, id: uid() } }
   }
-  return seed()
+  if (action.type === 'ADD_CARD' && !action.id) return { ...action, id: uid() }
+  return action
 }
 
-export function useProjects() {
-  const [state, dispatch] = useReducer(reducer, undefined, load)
-  useEffect(() => {
-    try {
-      localStorage.setItem(KEY, JSON.stringify(state))
-      localStorage.removeItem(OLD_KEY)
-    } catch {
-      /* storage unavailable: app still works in memory */
+// Which server call saves an action. `before` and `after` are the state on
+// either side of it. Returns a function that sends the request, or null when
+// the action only changes what's on screen. The function may return a
+// follow-up action with what the server sent back.
+function toRequest(action, before, after) {
+  const projectId = before.activeId
+  switch (action.type) {
+    case 'CREATE_PROJECT': {
+      const { id, name, key, icon } = action.project
+      return () => api.createProject({ id, name, key, icon })
     }
-  }, [state])
-  return [state, dispatch]
+    case 'UPDATE_PROJECT':
+      return () => api.updateProject(action.id, action.patch)
+    case 'DELETE_PROJECT':
+      return () => api.deleteProject(action.id)
+    case 'ADD_CARD':
+      return async () => {
+        const card = await api.createCard(projectId, { ...action.fields, id: action.id, status: action.columnId })
+        return { type: 'CARD_SAVED', projectId, card }
+      }
+    case 'UPDATE_CARD':
+      return () => api.updateCard(action.id, action.patch)
+    case 'DELETE_CARD':
+      return () => api.deleteCard(action.id)
+    // MOVE_OVER and REORDER run many times while dragging; the final order is
+    // saved once, when the drag ends
+    case 'DRAG_END': {
+      const project = after.projects.find((p) => p.id === projectId)
+      if (!project) return null
+      const columns = project.columns.map(({ id, cardIds }) => ({ id, cardIds }))
+      return () => api.saveColumns(projectId, columns)
+    }
+    default:
+      return null
+  }
+}
+
+function readStorage(key) {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
+function writeStorage(key, value) {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    /* storage unavailable: only means it isn't remembered */
+  }
+}
+
+// Bring a board saved by the old single-board version into a project
+function migrateLegacy(raw) {
+  const old = JSON.parse(raw)
+  const map = { todo: 'todo', doing: 'doing', done: 'done' }
+  let project = emptyProject({ id: uid(), name: 'My Board', key: 'MB', icon: 'palm' })
+  for (const col of old.columns ?? []) {
+    for (const id of col.cardIds) {
+      const c = old.cards?.[id]
+      if (c) {
+        project = boardReducer(project, {
+          type: 'ADD_CARD',
+          id: uid(),
+          columnId: map[col.id] ?? 'todo',
+          fields: { title: c.title },
+        })
+      }
+    }
+  }
+  return { projects: [project], activeId: project.id }
+}
+
+// A board an older version saved in this browser, waiting to be copied to the
+// server: { projects, activeId }, or null if there is none or the person has
+// already decided what to do with it.
+export function readLocalBoard() {
+  if (readStorage(MOVED_KEY)) return null
+  try {
+    const raw = readStorage(LOCAL_KEY) ?? readStorage(OLD_KEY)
+    if (raw) {
+      const parsed = JSON.parse(raw)
+      if (Array.isArray(parsed.projects) && parsed.projects.length > 0) {
+        // Swap emojis saved by older versions for their drawn icon
+        const projects = parsed.projects.map(({ emoji, ...p }) =>
+          p.icon ? p : { ...p, icon: EMOJI_TO_ICON[emoji] ?? 'palm' },
+        )
+        return { projects, activeId: parsed.activeId ?? null }
+      }
+    }
+    const legacy = readStorage(LEGACY_KEY)
+    if (legacy) return migrateLegacy(legacy)
+  } catch {
+    /* unreadable: nothing to copy */
+  }
+  return null
+}
+
+// The board, kept in sync with the server.
+//
+// Returns [state, dispatch, sync]:
+//   state     { projects, activeId }, as before
+//   dispatch  same actions as before. The screen updates at once and the
+//             change is sent to the server in the background ("optimistic
+//             update"). Changes are sent one at a time, in order.
+//   sync      { status: 'loading' | 'ready' | 'offline', offlineReason,
+//               error, retry, clearError,
+//               localBoard, copyLocalBoard, skipLocalBoard }
+//
+// If a save fails, the error is shown and the board is reloaded from the
+// server, so the screen never shows changes that weren't saved.
+export function useProjects() {
+  const [state, setState] = useState({ projects: [], activeId: readStorage(ACTIVE_KEY) })
+  const [status, setStatus] = useState('loading')
+  // Why the board couldn't be loaded (shown on the 'offline' screen)
+  const [offlineReason, setOfflineReason] = useState(null)
+  // A save that failed (shown until dismissed)
+  const [error, setError] = useState(null)
+  const [localBoard, setLocalBoard] = useState(readLocalBoard)
+
+  // The latest state, readable right after a dispatch (React's state updates
+  // later), so each change can be sent with exactly what it produced
+  const stateRef = useRef(state)
+  // The chain of requests: each one starts when the one before has finished
+  const queue = useRef(Promise.resolve())
+  // Goes up when a save fails, so saves queued before that are dropped
+  const round = useRef(0)
+
+  const commit = useCallback((next) => {
+    stateRef.current = next
+    setState(next)
+  }, [])
+
+  const showBoard = useCallback(
+    (projects) => {
+      commit(reducer(stateRef.current, { type: 'LOADED', projects }))
+      setStatus('ready')
+    },
+    [commit],
+  )
+
+  const showOffline = useCallback((err) => {
+    setError(null)
+    setOfflineReason(err.message)
+    setStatus('offline')
+  }, [])
+
+  // Fetches the board again. Returns the error if it couldn't.
+  // quiet: without the loading screen (after a failed save)
+  const load = useCallback(
+    async ({ quiet = false } = {}) => {
+      if (!quiet) setStatus('loading')
+      try {
+        showBoard(await api.listProjects())
+      } catch (err) {
+        showOffline(err)
+        return err
+      }
+    },
+    [showBoard, showOffline],
+  )
+
+  // First load (status already starts as 'loading')
+  useEffect(() => {
+    api.listProjects().then(showBoard, showOffline)
+  }, [showBoard, showOffline])
+
+  useEffect(() => {
+    if (state.activeId) writeStorage(ACTIVE_KEY, state.activeId)
+  }, [state.activeId])
+
+  // Adds a request to the end of the queue. failMessage starts the error shown
+  // if it fails.
+  const enqueue = useCallback(
+    (send, failMessage = "Couldn't save your change") => {
+      const myRound = round.current
+      queue.current = queue.current.then(async () => {
+        // An earlier save failed and the board was reloaded since this change
+        // was made, so it no longer applies
+        if (myRound !== round.current) return
+        try {
+          const followUp = await send()
+          if (followUp) commit(reducer(stateRef.current, followUp))
+        } catch (err) {
+          round.current++
+          const offline = await load({ quiet: true })
+          if (!offline) setError(`${failMessage}: ${err.message}. The board now shows what is saved.`)
+        }
+      })
+      return queue.current
+    },
+    [commit, load],
+  )
+
+  const dispatch = useCallback(
+    (rawAction) => {
+      const action = withNewIds(rawAction)
+      const before = stateRef.current
+      const after = reducer(before, action)
+      if (after !== before) commit(after)
+      const send = toRequest(action, before, after)
+      if (send) enqueue(send)
+    },
+    [commit, enqueue],
+  )
+
+  const remember = () => {
+    writeStorage(MOVED_KEY, new Date().toISOString())
+    setLocalBoard(null)
+  }
+
+  const copyLocalBoard = () => {
+    const board = localBoard
+    if (!board) return Promise.resolve()
+    return enqueue(async () => {
+      const projects = await api.importProjects(board.projects)
+      remember()
+      return { type: 'LOADED', projects, activeId: board.activeId }
+    }, "Couldn't copy the board from this browser")
+  }
+
+  const sync = {
+    status,
+    offlineReason,
+    error,
+    retry: () => load(),
+    clearError: () => setError(null),
+    localBoard,
+    copyLocalBoard,
+    skipLocalBoard: remember,
+  }
+
+  return [state, dispatch, sync]
 }

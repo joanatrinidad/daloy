@@ -1,0 +1,337 @@
+// @vitest-environment jsdom
+import { act, renderHook, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError, api } from '../api'
+import { ACTIVE_KEY, MOVED_KEY, readLocalBoard, reducer, useProjects } from '../store'
+import { candy, deferred, midnight } from './fixtures'
+
+vi.mock('../api', async (importOriginal) => {
+  const actual = await importOriginal()
+  const fn = () => vi.fn().mockResolvedValue(null)
+  return {
+    ...actual,
+    api: {
+      listProjects: fn(),
+      createProject: fn(),
+      updateProject: fn(),
+      deleteProject: fn(),
+      saveColumns: fn(),
+      createCard: fn(),
+      updateCard: fn(),
+      deleteCard: fn(),
+      importProjects: fn(),
+    },
+  }
+})
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  localStorage.clear()
+  api.listProjects.mockResolvedValue([midnight(), candy()])
+})
+
+// Renders the hook and waits for the first load to finish
+async function setup() {
+  const hook = renderHook(() => useProjects())
+  await waitFor(() => expect(hook.result.current[2].status).not.toBe('loading'))
+  return {
+    state: () => hook.result.current[0],
+    dispatch: (action) => act(() => hook.result.current[1](action)),
+    sync: () => hook.result.current[2],
+    active: () => hook.result.current[0].projects.find((p) => p.id === hook.result.current[0].activeId),
+  }
+}
+
+// Lets queued requests and their follow-ups run
+const settle = () => act(async () => {})
+
+describe('loading', () => {
+  it('shows the loading state, then the projects from the server', async () => {
+    const hook = renderHook(() => useProjects())
+    expect(hook.result.current[2].status).toBe('loading')
+    await waitFor(() => expect(hook.result.current[2].status).toBe('ready'))
+    expect(hook.result.current[0].projects.map((p) => p.key)).toEqual(['MID', 'CC'])
+    expect(hook.result.current[0].activeId).toBe('p-mid')
+  })
+
+  it('opens the project that was open last time', async () => {
+    localStorage.setItem(ACTIVE_KEY, 'p-cc')
+    const { state } = await setup()
+    expect(state().activeId).toBe('p-cc')
+  })
+
+  it('opens the first project when the remembered one is gone', async () => {
+    localStorage.setItem(ACTIVE_KEY, 'p-deleted')
+    const { state } = await setup()
+    expect(state().activeId).toBe('p-mid')
+  })
+
+  it('has no open project when the server has none', async () => {
+    api.listProjects.mockResolvedValue([])
+    const { state, sync } = await setup()
+    expect(sync().status).toBe('ready')
+    expect(state()).toEqual({ projects: [], activeId: null })
+  })
+
+  it('goes offline with the reason when the server cannot be reached, and retry loads again', async () => {
+    api.listProjects.mockRejectedValueOnce(new ApiError(0, "Can't reach the server"))
+    const { sync, state } = await setup()
+    expect(sync()).toMatchObject({ status: 'offline', offlineReason: "Can't reach the server", error: null })
+
+    await act(() => sync().retry())
+    expect(sync().status).toBe('ready')
+    expect(state().projects).toHaveLength(2)
+  })
+})
+
+describe('saving changes', () => {
+  it('shows a new card at once, sends it, then takes the key the server gave', async () => {
+    const created = deferred()
+    api.createCard.mockReturnValue(created.promise)
+    const { dispatch, active } = await setup()
+
+    dispatch({ type: 'ADD_CARD', columnId: 'doing', fields: { title: 'New one', assignee: 'Mika' } })
+    const id = active().columns[1].cardIds.at(-1)
+    expect(id).toMatch(UUID)
+    expect(active().cards[id]).toMatchObject({ title: 'New one', key: 'MID-4' })
+    await settle()
+    expect(api.createCard).toHaveBeenCalledWith('p-mid', { title: 'New one', assignee: 'Mika', id, status: 'doing' })
+
+    await act(async () => created.resolve({ ...active().cards[id], key: 'MID-5', status: 'doing' }))
+    expect(active().cards[id].key).toBe('MID-5')
+    expect(active().cards[id]).not.toHaveProperty('status')
+  })
+
+  it('gives a new project the same id on screen and on the server', async () => {
+    const { dispatch, state } = await setup()
+    dispatch({ type: 'CREATE_PROJECT', project: { name: 'Garden', key: 'GAR', icon: 'palm' } })
+    const made = state().projects.at(-1)
+    expect(made.id).toMatch(UUID)
+    expect(state().activeId).toBe(made.id)
+    await settle()
+    expect(api.createProject).toHaveBeenCalledWith({ id: made.id, name: 'Garden', key: 'GAR', icon: 'palm' })
+  })
+
+  it.each([
+    [{ type: 'UPDATE_CARD', id: 'c1', patch: { title: 'Renamed', status: 'done' } }, 'updateCard', ['c1', { title: 'Renamed', status: 'done' }]],
+    [{ type: 'DELETE_CARD', id: 'c2' }, 'deleteCard', ['c2']],
+    [{ type: 'UPDATE_PROJECT', id: 'p-mid', patch: { name: 'Night' } }, 'updateProject', ['p-mid', { name: 'Night' }]],
+    [{ type: 'DELETE_PROJECT', id: 'p-cc' }, 'deleteProject', ['p-cc']],
+  ])('sends $type', async (action, fn, args) => {
+    const { dispatch } = await setup()
+    dispatch(action)
+    await settle()
+    expect(api[fn]).toHaveBeenCalledWith(...args)
+  })
+
+  it('moves an edited card to its new column on screen right away', async () => {
+    const { dispatch, active } = await setup()
+    dispatch({ type: 'UPDATE_CARD', id: 'c1', patch: { status: 'done' } })
+    expect(active().columns.map((c) => c.cardIds)).toEqual([['c2'], ['c3'], [], ['c1']])
+  })
+
+  it('keeps drag moves on screen only, and saves the final order once the drag ends', async () => {
+    const { dispatch, active } = await setup()
+    dispatch({ type: 'MOVE_OVER', activeId: 'c1', overId: 'doing' })
+    dispatch({ type: 'REORDER', activeId: 'c1', overId: 'c3' })
+    await settle()
+    expect(api.saveColumns).not.toHaveBeenCalled()
+
+    dispatch({ type: 'DRAG_END' })
+    await settle()
+    expect(api.saveColumns).toHaveBeenCalledOnce()
+    // Dropped on the column (goes to the bottom), then moved above c3
+    expect(api.saveColumns).toHaveBeenCalledWith('p-mid', [
+      { id: 'todo', cardIds: ['c2'] },
+      { id: 'doing', cardIds: ['c1', 'c3'] },
+      { id: 'review', cardIds: [] },
+      { id: 'done', cardIds: [] },
+    ])
+    expect(active().columns[1].cardIds).toEqual(['c1', 'c3'])
+  })
+
+  it('switches projects without asking the server, and remembers the choice', async () => {
+    const { dispatch, state } = await setup()
+    dispatch({ type: 'SELECT_PROJECT', id: 'p-cc' })
+    expect(state().activeId).toBe('p-cc')
+    expect(localStorage.getItem(ACTIVE_KEY)).toBe('p-cc')
+    expect(Object.values(api).filter((f) => f !== api.listProjects).every((f) => f.mock.calls.length === 0)).toBe(true)
+  })
+
+  it('sends changes one at a time, in the order they were made', async () => {
+    const first = deferred()
+    api.createCard.mockReturnValue(first.promise)
+    const { dispatch, active } = await setup()
+
+    dispatch({ type: 'ADD_CARD', columnId: 'todo', fields: { title: 'A' } })
+    const id = active().columns[0].cardIds.at(-1)
+    dispatch({ type: 'UPDATE_CARD', id, patch: { title: 'A2' } })
+    await settle()
+    expect(api.updateCard).not.toHaveBeenCalled()
+
+    await act(async () => first.resolve({ ...active().cards[id], status: 'todo' }))
+    expect(api.updateCard).toHaveBeenCalledWith(id, { title: 'A2' })
+  })
+})
+
+describe('when a save fails', () => {
+  it('shows why, reloads the saved board, and drops the changes queued after it', async () => {
+    const failing = deferred()
+    api.updateCard.mockReturnValueOnce(failing.promise)
+    const { dispatch, sync, active } = await setup()
+
+    dispatch({ type: 'UPDATE_CARD', id: 'c1', patch: { title: 'Lost' } })
+    dispatch({ type: 'DELETE_CARD', id: 'c2' })
+    expect(active().cards.c1.title).toBe('Lost')
+
+    await act(async () => failing.reject(new ApiError(404, 'Card not found')))
+    await settle()
+
+    expect(sync().error).toBe("Couldn't save your change: Card not found. The board now shows what is saved.")
+    expect(api.listProjects).toHaveBeenCalledTimes(2)
+    expect(active().cards.c1.title).toBe('Design the onboarding screens')
+    expect(active().cards.c2).toBeDefined()
+    expect(api.deleteCard).not.toHaveBeenCalled()
+    expect(sync().status).toBe('ready')
+
+    act(() => sync().clearError())
+    expect(sync().error).toBeNull()
+  })
+
+  it('keeps sending changes made after the reload', async () => {
+    api.deleteCard.mockRejectedValueOnce(new ApiError(404, 'Card not found'))
+    const { dispatch } = await setup()
+    dispatch({ type: 'DELETE_CARD', id: 'c2' })
+    await settle()
+    dispatch({ type: 'DELETE_CARD', id: 'c3' })
+    await settle()
+    expect(api.deleteCard).toHaveBeenLastCalledWith('c3')
+  })
+
+  it('goes offline without a save error when the server is down', async () => {
+    api.deleteCard.mockRejectedValueOnce(new ApiError(0, "Can't reach the server"))
+    api.listProjects.mockResolvedValueOnce([midnight()]).mockRejectedValueOnce(new ApiError(0, "Can't reach the server"))
+    const { dispatch, sync } = await setup()
+    dispatch({ type: 'DELETE_CARD', id: 'c2' })
+    await settle()
+    expect(sync()).toMatchObject({ status: 'offline', error: null })
+  })
+})
+
+describe('a board saved in this browser', () => {
+  const saved = () => ({ activeId: 'p-cc', projects: [candy()] })
+
+  it('is offered for copying', async () => {
+    localStorage.setItem('daloy-projects-v1', JSON.stringify(saved()))
+    const { sync } = await setup()
+    expect(sync().localBoard).toEqual(saved())
+  })
+
+  it('is copied to the server, opened, and not offered again', async () => {
+    localStorage.setItem('daloy-projects-v1', JSON.stringify(saved()))
+    api.importProjects.mockResolvedValue([midnight(), candy()])
+    const { sync, state } = await setup()
+
+    await act(() => sync().copyLocalBoard())
+    expect(api.importProjects).toHaveBeenCalledWith(saved().projects)
+    expect(state().activeId).toBe('p-cc')
+    expect(sync().localBoard).toBeNull()
+    expect(localStorage.getItem(MOVED_KEY)).not.toBeNull()
+    // The old copy stays in the browser, just in case
+    expect(localStorage.getItem('daloy-projects-v1')).not.toBeNull()
+  })
+
+  it('stays on offer when copying fails', async () => {
+    localStorage.setItem('daloy-projects-v1', JSON.stringify(saved()))
+    api.importProjects.mockRejectedValue(new ApiError(400, 'Project "Candy Club": priority must be one of: high'))
+    const { sync } = await setup()
+
+    await act(() => sync().copyLocalBoard())
+    expect(sync().error).toBe(
+      'Couldn\'t copy the board from this browser: Project "Candy Club": priority must be one of: high. The board now shows what is saved.',
+    )
+    expect(sync().localBoard).toEqual(saved())
+    expect(localStorage.getItem(MOVED_KEY)).toBeNull()
+  })
+
+  it('is not offered again after choosing to keep the server board', async () => {
+    localStorage.setItem('daloy-projects-v1', JSON.stringify(saved()))
+    const { sync } = await setup()
+    act(() => sync().skipLocalBoard())
+    expect(sync().localBoard).toBeNull()
+    expect(api.importProjects).not.toHaveBeenCalled()
+    expect(readLocalBoard()).toBeNull()
+  })
+})
+
+describe('readLocalBoard', () => {
+  it('finds nothing in an empty browser', () => {
+    expect(readLocalBoard()).toBeNull()
+  })
+
+  it('reads the board saved under the old app name and swaps emojis for icons', () => {
+    const p = { ...candy(), emoji: '🌴' }
+    delete p.icon
+    localStorage.setItem('kanban-projects-v1', JSON.stringify({ projects: [p] }))
+    const board = readLocalBoard()
+    expect(board.projects[0].icon).toBe('palm')
+    expect(board.projects[0]).not.toHaveProperty('emoji')
+    expect(board.activeId).toBeNull()
+  })
+
+  it('turns a single-board save from the first version into a project', () => {
+    localStorage.setItem(
+      'kanban-board-v1',
+      JSON.stringify({
+        columns: [
+          { id: 'todo', cardIds: ['a'] },
+          { id: 'done', cardIds: ['b', 'missing'] },
+        ],
+        cards: { a: { title: 'First' }, b: { title: 'Second' } },
+      }),
+    )
+    const { projects, activeId } = readLocalBoard()
+    expect(projects).toHaveLength(1)
+    expect(activeId).toBe(projects[0].id)
+    const p = projects[0]
+    expect(p).toMatchObject({ name: 'My Board', key: 'MB', nextNum: 3 })
+    expect(p.columns.map((c) => c.cardIds.map((id) => p.cards[id].title))).toEqual([['First'], [], [], ['Second']])
+    expect(Object.keys(p.cards).every((id) => UUID.test(id))).toBe(true)
+  })
+
+  it('ignores an empty or unreadable save', () => {
+    localStorage.setItem('daloy-projects-v1', JSON.stringify({ projects: [] }))
+    expect(readLocalBoard()).toBeNull()
+    localStorage.setItem('daloy-projects-v1', '{oops')
+    expect(readLocalBoard()).toBeNull()
+  })
+})
+
+describe('reducer', () => {
+  const base = () => ({ projects: [midnight(), candy()], activeId: 'p-mid' })
+
+  it('LOADED keeps the open project if it still exists, else opens the first', () => {
+    expect(reducer({ ...base(), activeId: 'p-cc' }, { type: 'LOADED', projects: [midnight(), candy()] }).activeId).toBe('p-cc')
+    expect(reducer({ ...base(), activeId: 'p-cc' }, { type: 'LOADED', projects: [midnight()] }).activeId).toBe('p-mid')
+    expect(reducer(base(), { type: 'LOADED', projects: [midnight(), candy()], activeId: 'p-cc' }).activeId).toBe('p-cc')
+  })
+
+  it('CARD_SAVED only touches a card that is still there', () => {
+    const state = base()
+    const gone = reducer(state, { type: 'CARD_SAVED', projectId: 'p-mid', card: { id: 'nope', key: 'MID-9' } })
+    expect(gone.projects[0]).toBe(state.projects[0])
+  })
+
+  it('DRAG_END changes nothing', () => {
+    const state = base()
+    expect(reducer(state, { type: 'DRAG_END' })).toBe(state)
+  })
+
+  it('UPDATE_CARD ignores a card that is gone', () => {
+    const state = base()
+    const next = reducer(state, { type: 'UPDATE_CARD', id: 'nope', patch: { title: 'X' } })
+    expect(next.projects[0]).toBe(state.projects[0])
+  })
+})

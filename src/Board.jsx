@@ -212,11 +212,16 @@ export default function Board({ project, matches, filtered, dispatch, onOpen, de
       }}
       onDragEnd={({ active, over }) => {
         setActiveId(null)
-        if (!over) return
-        if (isTab(over.id)) dispatch({ type: 'MOVE_OVER', activeId: active.id, overId: String(over.id).slice(TAB.length) })
-        else dispatch({ type: 'REORDER', activeId: active.id, overId: over.id })
+        if (over && isTab(over.id)) dispatch({ type: 'MOVE_OVER', activeId: active.id, overId: String(over.id).slice(TAB.length) })
+        else if (over) dispatch({ type: 'REORDER', activeId: active.id, overId: over.id })
+        // Saves the final order to the server, including column changes made mid-drag
+        dispatch({ type: 'DRAG_END' })
       }}
-      onDragCancel={() => setActiveId(null)}
+      onDragCancel={() => {
+        setActiveId(null)
+        // A card may already have changed column mid-drag, so save that too
+        dispatch({ type: 'DRAG_END' })
+      }}
     >
       <div className="status-tabs" role="tablist" aria-label="Status">
         {project.columns.map((col) => (
