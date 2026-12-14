@@ -306,7 +306,10 @@ export function readLocalBoard() {
 //
 // If a save fails, the error is shown and the board is reloaded from the
 // server, so the screen never shows changes that weren't saved.
-export function useProjects() {
+//
+// onSessionEnded: called when the server says nobody is logged in any more
+// (401), e.g. the session expired. Nothing more is sent after that.
+export function useProjects({ onSessionEnded = () => {} } = {}) {
   const [state, setState] = useState({ projects: [], activeId: readStorage(ACTIVE_KEY) })
   const [status, setStatus] = useState('loading')
   // Why the board couldn't be loaded (shown on the 'offline' screen)
@@ -336,7 +339,14 @@ export function useProjects() {
     [commit],
   )
 
+  // Not logged in any more: the login screen takes over
+  const sessionEndedRef = useRef(onSessionEnded)
+  useEffect(() => {
+    sessionEndedRef.current = onSessionEnded
+  })
+
   const showOffline = useCallback((err) => {
+    if (err.status === 401) return sessionEndedRef.current()
     setError(null)
     setOfflineReason(err.message)
     setStatus('offline')
@@ -380,6 +390,7 @@ export function useProjects() {
           if (followUp) commit(reducer(stateRef.current, followUp))
         } catch (err) {
           round.current++
+          if (err.status === 401) return sessionEndedRef.current()
           const offline = await load({ quiet: true })
           if (!offline) setError(`${failMessage}: ${err.message}. The board now shows what is saved.`)
         }
@@ -410,9 +421,10 @@ export function useProjects() {
     const board = localBoard
     if (!board) return Promise.resolve()
     return enqueue(async () => {
+      // The server gives everything new ids, so the first project opens
       const projects = await api.importProjects(board.projects)
       remember()
-      return { type: 'LOADED', projects, activeId: board.activeId }
+      return { type: 'LOADED', projects }
     }, "Couldn't copy the board from this browser")
   }
 

@@ -48,14 +48,14 @@ export function CopyLocalBoard({ board, onCopy, onSkip }) {
           This browser still has a board from before: {projects} {projects === 1 ? 'project' : 'projects'}, {cards}{' '}
           {cards === 1 ? 'card' : 'cards'}.
         </strong>{' '}
-        Copy it to the server? It replaces the projects on the server.
+        Copy it to your account? It replaces the projects in your account.
       </p>
       <div className="copy-banner-actions">
         <button className="btn primary small" onClick={onCopy}>
-          Copy to server
+          Copy to my account
         </button>
         <button className="btn ghost small" onClick={onSkip}>
-          Keep the server's
+          No, thanks
         </button>
       </div>
     </section>

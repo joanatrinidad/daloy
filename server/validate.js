@@ -83,6 +83,23 @@ const CARD_RULES = {
   status: (v) => oneOf(v, 'status', STATUS_IDS),
 }
 
+// POST /api/register and POST /api/login: body { email, password }.
+// Emails are trimmed and lowercased, so Joana@Mail.com and joana@mail.com
+// are the same account. Passwords are kept exactly as typed.
+// newAccount: a new password must be at least 8 characters.
+export function parseCredentials(body, { newAccount = false } = {}) {
+  if (!isObject(body)) throw bad('Request body must be a JSON object')
+  if (typeof body.email !== 'string' || !body.email.trim()) throw bad('Enter your email')
+  const email = body.email.trim().toLowerCase()
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw bad('Enter an email like name@example.com')
+
+  if (typeof body.password !== 'string' || body.password === '') throw bad('Enter your password')
+  const { password } = body
+  if (password.length > 200) throw bad('The password must be at most 200 characters')
+  if (newAccount && password.length < 8) throw bad('The password must be at least 8 characters')
+  return { email, password }
+}
+
 // POST /api/projects. id is optional: the app may make its own so it can show
 // the project straight away, before the server answers.
 export const parseNewProject = (body) =>

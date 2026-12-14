@@ -3,6 +3,7 @@ import { HttpError } from '../errors.js'
 import {
   parseCardPatch,
   parseColumns,
+  parseCredentials,
   parseImport,
   parseNewCard,
   parseNewProject,
@@ -264,5 +265,34 @@ describe('parseImport', () => {
     const project = browserProject()
     project.cards[A].key = 'one'
     expect400(() => parseImport({ projects: [project] }), 'must look like MID-12')
+  })
+})
+
+describe('parseCredentials', () => {
+  it('trims and lowercases the email, and keeps the password exactly as typed', () => {
+    expect(parseCredentials({ email: '  Joana@Example.COM ', password: ' spaced pass ' })).toEqual({
+      email: 'joana@example.com',
+      password: ' spaced pass ',
+    })
+  })
+
+  it.each([
+    [{ password: 'correct horse' }, 'Enter your email'],
+    [{ email: '   ', password: 'correct horse' }, 'Enter your email'],
+    [{ email: 'joana', password: 'correct horse' }, 'Enter an email like name@example.com'],
+    [{ email: 'jo ana@example.com', password: 'correct horse' }, 'Enter an email like name@example.com'],
+    [{ email: `${'a'.repeat(250)}@b.co`, password: 'correct horse' }, 'Enter an email like name@example.com'],
+    [{ email: 'joana@example.com' }, 'Enter your password'],
+    [{ email: 'joana@example.com', password: '' }, 'Enter your password'],
+    [{ email: 'joana@example.com', password: 42 }, 'Enter your password'],
+    [{ email: 'joana@example.com', password: 'x'.repeat(201) }, 'at most 200 characters'],
+  ])('rejects %j', (body, message) => {
+    expect400(() => parseCredentials(body), message)
+  })
+
+  it('asks for at least 8 characters only for a new account', () => {
+    expect(parseCredentials({ email: 'a@b.co', password: 'short' })).toEqual({ email: 'a@b.co', password: 'short' })
+    expect400(() => parseCredentials({ email: 'a@b.co', password: 'short' }, { newAccount: true }), 'at least 8 characters')
+    expect(parseCredentials({ email: 'a@b.co', password: '12345678' }, { newAccount: true }).password).toBe('12345678')
   })
 })

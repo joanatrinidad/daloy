@@ -11,6 +11,7 @@ Daloy (Filipino for "flow") is a kanban board for keeping track of tasks across 
 - Drag and drop to move and reorder cards
 - Cards with a type, priority, assignee, due date and labels
 - Dark theme (*Gabi sa Ilog*) and light theme (*Banig*)
+- Accounts: log in with your email and password, and see only your own projects
 - Everything is saved on a small server with a SQLite database
 
 ## Running it
@@ -22,7 +23,7 @@ npm install
 npm run dev
 ```
 
-Then open http://localhost:5173.
+Then open http://localhost:5173 and create an account. New accounts start with an empty board.
 
 `npm run dev` starts two things side by side:
 
@@ -31,18 +32,24 @@ Then open http://localhost:5173.
 
 Vite passes every request to `/api` on to the server, so the browser only talks to port 5173. To run just one of them, use `npm run web` or `npm run server`.
 
-The database file is made on the first run with demo projects. To start over, stop the server and delete `server/daloy.db`.
+The database file is made on the first run. To start over, stop the server and delete `server/daloy.db`; that deletes every account too.
+
+If you used the version from before accounts, the server removes the projects saved then the first time it starts. They had no owner, so they aren't given to anyone.
 
 If the server isn't running, the app says it can't reach it and offers to try again. If a change can't be saved, the app shows why and reloads the board, so it never shows changes that weren't saved.
 
 ### Moving a board saved by an older version
 
-Older versions saved the board in the browser. If the app finds one, it offers to copy it to the server. Copying replaces the projects on the server; keeping the server's board leaves it as it is. Either way the app doesn't ask again, and the old copy stays in the browser.
+Older versions saved the board in the browser. If the app finds one after you log in, it offers to copy it to your account. Copying replaces the projects in your account; saying no leaves them as they are. Either way the app doesn't ask again, and the old copy stays in the browser.
 
 ## The API
 
 | Method | Address | Does |
 | --- | --- | --- |
+| POST | `/api/register` | Make an account and log in: `{ email, password }` (8+ characters) |
+| POST | `/api/login` | Log in: `{ email, password }` |
+| POST | `/api/logout` | Log out this browser |
+| GET | `/api/me` | Who is logged in: `{ user: { id, email } }` |
 | GET | `/api/projects` | All projects with their columns and cards |
 | POST | `/api/projects` | Create a project: `{ name, key, icon, id? }` |
 | PATCH | `/api/projects/:id` | Change a project's `name` or `icon` |
@@ -51,11 +58,13 @@ Older versions saved the board in the browser. If the app finds one, it offers t
 | POST | `/api/projects/:id/cards` | Add a card: `{ title, status?, type?, priority?, ..., id? }` |
 | PATCH | `/api/cards/:id` | Change a card; `status` moves it to another column |
 | DELETE | `/api/cards/:id` | Delete a card |
-| POST | `/api/import` | Replace all projects with the ones sent: `{ projects: [...] }` |
+| POST | `/api/import` | Replace all your projects with the ones sent: `{ projects: [...] }` |
 
-Errors come back as `{ "error": "what went wrong" }` with a 400, 404, 409 or 500 status.
+Everything except `/api/health`, `/api/register`, `/api/login` and `/api/logout` needs you to be logged in. Logging in sets a `daloy_session` cookie that the browser sends with every request; it lasts 30 days. Another user's projects and cards answer 404, as if they weren't there.
 
-There is no login yet, so the server only accepts connections from this computer.
+Errors come back as `{ "error": "what went wrong" }` with a 400, 401, 404, 409, 429 or 500 status. After 10 wrong passwords, logging in from the same address pauses for 15 minutes.
+
+Passwords are stored only as scrypt hashes, and session tokens only as SHA-256 hashes. Set `NODE_ENV=production` when serving over HTTPS so the cookie is only sent securely.
 
 ## Other commands
 

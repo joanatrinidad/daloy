@@ -37,7 +37,16 @@ async function request(method, path, body) {
 
 const at = (id) => encodeURIComponent(id)
 
+// The login cookie is sent with these requests automatically: the browser
+// does that for its own address, and Vite passes it on to the server.
 export const api = {
+  // Each answers { user: { id, email } }; me fails with status 401 when
+  // nobody is logged in
+  me: () => request('GET', '/me'),
+  register: (email, password) => request('POST', '/register', { email, password }),
+  login: (email, password) => request('POST', '/login', { email, password }),
+  logout: () => request('POST', '/logout'),
+
   listProjects: () => request('GET', '/projects'),
   createProject: (project) => request('POST', '/projects', project),
   updateProject: (id, patch) => request('PATCH', `/projects/${at(id)}`, patch),

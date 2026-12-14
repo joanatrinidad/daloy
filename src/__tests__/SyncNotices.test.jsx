@@ -47,12 +47,12 @@ describe('CopyLocalBoard', () => {
     render(<CopyLocalBoard board={{ projects: [midnight(), candy()] }} onCopy={onCopy} onSkip={onSkip} />)
     const banner = screen.getByRole('region', { name: 'Board saved in this browser' })
     expect(banner.textContent).toMatch('2 projects, 4 cards')
-    expect(banner.textContent).toMatch('replaces the projects on the server')
+    expect(banner.textContent).toMatch('replaces the projects in your account')
 
     const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: 'Copy to server' }))
+    await user.click(screen.getByRole('button', { name: 'Copy to my account' }))
     expect(onCopy).toHaveBeenCalledOnce()
-    await user.click(screen.getByRole('button', { name: "Keep the server's" }))
+    await user.click(screen.getByRole('button', { name: 'No, thanks' }))
     expect(onSkip).toHaveBeenCalledOnce()
   })
 

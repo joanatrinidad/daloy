@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useAuth } from './auth'
 import Board from './Board'
+import LoginScreen from './LoginScreen'
 import { IssueModal, ProjectModal } from './Modals'
 import ProjectIcon from './ProjectIcons'
 import Scenery from './Scenery'
@@ -134,9 +136,44 @@ function ListView({ project, matches, onOpen, decor }) {
   )
 }
 
-export default function App() {
-  const [state, dispatch, sync] = useProjects()
-  const [theme, toggleTheme] = useTheme()
+function Brand({ tagline }) {
+  return (
+    <div className="brand">
+      <BaybayinMark size={18} />
+      <span className="brand-name">Daloy</span>
+      <span className="brand-tag">{tagline}</span>
+    </div>
+  )
+}
+
+function ThemeToggle({ theme, onToggle }) {
+  const label = theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
+  return (
+    <button className="theme-toggle" onClick={onToggle} aria-label={label} title={label}>
+      {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
+    </button>
+  )
+}
+
+function LogoutIcon() {
+  return (
+    <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
+      <path
+        d="M8 4H5.5A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H8M12.5 13.5 16 10l-3.5-3.5M16 10H8"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        fill="none"
+      />
+    </svg>
+  )
+}
+
+// Everything a logged-in user sees
+function Workspace({ user, theme, toggleTheme, onLogout, onSessionEnded }) {
+  const [state, dispatch, sync] = useProjects({ onSessionEnded })
+  const [logoutError, setLogoutError] = useState(null)
   const decor = DECOR[theme]
   const [view, setView] = useState('board')
   const [query, setQuery] = useState('')
@@ -206,6 +243,15 @@ export default function App() {
 
   const statusOf = (cardId) => project.columns.find((c) => c.cardIds.includes(cardId))?.id
 
+  const logout = async () => {
+    setLogoutError(null)
+    try {
+      await onLogout()
+    } catch (err) {
+      setLogoutError(`Couldn't log out: ${err.message}`)
+    }
+  }
+
   const copyBanner = sync.status === 'ready' && sync.localBoard && (
     <CopyLocalBoard board={sync.localBoard} onCopy={sync.copyLocalBoard} onSkip={sync.skipLocalBoard} />
   )
@@ -231,11 +277,7 @@ export default function App() {
             />
           </svg>
         </button>
-        <div className="brand">
-          <BaybayinMark size={18} />
-          <span className="brand-name">Daloy</span>
-          <span className="brand-tag">{decor.tagline}</span>
-        </div>
+        <Brand tagline={decor.tagline} />
         <span className="spacer" />
         <button
           className="btn primary"
@@ -247,14 +289,15 @@ export default function App() {
           <span aria-hidden="true">+</span>
           <span className="btn-label"> Bagong gawain</span>
         </button>
-        <button
-          className="theme-toggle"
-          onClick={toggleTheme}
-          aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-          title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-        >
-          {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
-        </button>
+        <ThemeToggle theme={theme} onToggle={toggleTheme} />
+        <div className="account">
+          <span className="account-email" title={user.email}>
+            {user.email}
+          </span>
+          <button className="icon-btn" aria-label={`Log out ${user.email}`} title="Log out" onClick={logout}>
+            <LogoutIcon />
+          </button>
+        </div>
       </header>
 
       <Sidebar
@@ -394,6 +437,7 @@ export default function App() {
       </main>
 
       {sync.error && <SaveError message={sync.error} onDismiss={sync.clearError} />}
+      {logoutError && <SaveError message={logoutError} onDismiss={() => setLogoutError(null)} />}
 
       {modal?.kind === 'issue' && project && (
         <IssueModal
@@ -431,6 +475,47 @@ export default function App() {
           }}
         />
       )}
+    </div>
+  )
+}
+
+// Shows the board to a logged-in user, and the login screen to everyone else
+export default function App() {
+  const [theme, toggleTheme] = useTheme()
+  const auth = useAuth()
+
+  if (auth.status === 'signedIn') {
+    return (
+      <Workspace
+        // A new key per user starts the board fresh, so nothing of one
+        // account is left on screen for the next
+        key={auth.user.id}
+        user={auth.user}
+        theme={theme}
+        toggleTheme={toggleTheme}
+        onLogout={auth.logout}
+        onSessionEnded={auth.sessionEnded}
+      />
+    )
+  }
+
+  return (
+    <div className="app auth-page">
+      <Scenery />
+      <header className="topbar">
+        <Brand tagline={DECOR[theme].tagline} />
+        <span className="spacer" />
+        <ThemeToggle theme={theme} onToggle={toggleTheme} />
+      </header>
+      <main className="content">
+        {auth.status === 'checking' ? (
+          <LoadingScreen />
+        ) : auth.status === 'offline' ? (
+          <OfflineScreen reason={auth.offlineReason} onRetry={auth.retry} />
+        ) : (
+          <LoginScreen notice={auth.notice} onLogin={auth.login} onRegister={auth.register} />
+        )}
+      </main>
     </div>
   )
 }

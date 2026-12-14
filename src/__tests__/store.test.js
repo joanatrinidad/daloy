@@ -27,7 +27,9 @@ vi.mock('../api', async (importOriginal) => {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 beforeEach(() => {
-  vi.clearAllMocks()
+  // Start every server call from its default again, so what one test sets up
+  // doesn't leak into the next
+  for (const fn of Object.values(api)) fn.mockReset().mockResolvedValue(null)
   localStorage.clear()
   api.listProjects.mockResolvedValue([midnight(), candy()])
 })
@@ -220,6 +222,50 @@ describe('when a save fails', () => {
   })
 })
 
+describe('when the session ends', () => {
+  const ended = () => new ApiError(401, 'Please log in')
+
+  it('hands over to the login screen if the first load is refused', async () => {
+    api.listProjects.mockRejectedValueOnce(ended())
+    const onSessionEnded = vi.fn()
+    const hook = renderHook(() => useProjects({ onSessionEnded }))
+    await waitFor(() => expect(onSessionEnded).toHaveBeenCalledOnce())
+    expect(hook.result.current[2]).toMatchObject({ status: 'loading', error: null })
+  })
+
+  it('hands over without an error or a reload when a save is refused, and drops later saves', async () => {
+    const refused = deferred()
+    api.deleteCard.mockReturnValueOnce(refused.promise)
+    const onSessionEnded = vi.fn()
+    const hook = renderHook(() => useProjects({ onSessionEnded }))
+    await waitFor(() => expect(hook.result.current[2].status).toBe('ready'))
+
+    act(() => hook.result.current[1]({ type: 'DELETE_CARD', id: 'c2' }))
+    act(() => hook.result.current[1]({ type: 'DELETE_CARD', id: 'c3' }))
+    await act(async () => refused.reject(ended()))
+    await settle()
+
+    expect(onSessionEnded).toHaveBeenCalledOnce()
+    expect(hook.result.current[2].error).toBeNull()
+    expect(api.listProjects).toHaveBeenCalledOnce()
+    expect(api.deleteCard).toHaveBeenCalledOnce()
+  })
+
+  it('calls the latest onSessionEnded the parent passed', async () => {
+    api.deleteCard.mockRejectedValueOnce(ended())
+    const first = vi.fn()
+    const second = vi.fn()
+    const hook = renderHook(({ cb }) => useProjects({ onSessionEnded: cb }), { initialProps: { cb: first } })
+    await waitFor(() => expect(hook.result.current[2].status).toBe('ready'))
+    hook.rerender({ cb: second })
+
+    act(() => hook.result.current[1]({ type: 'DELETE_CARD', id: 'c2' }))
+    await settle()
+    expect(first).not.toHaveBeenCalled()
+    expect(second).toHaveBeenCalledOnce()
+  })
+})
+
 describe('a board saved in this browser', () => {
   const saved = () => ({ activeId: 'p-cc', projects: [candy()] })
 
@@ -229,14 +275,16 @@ describe('a board saved in this browser', () => {
     expect(sync().localBoard).toEqual(saved())
   })
 
-  it('is copied to the server, opened, and not offered again', async () => {
+  it('is copied to the account, its first project opened, and not offered again', async () => {
     localStorage.setItem('daloy-projects-v1', JSON.stringify(saved()))
-    api.importProjects.mockResolvedValue([midnight(), candy()])
+    // The server answers with the copies, under new ids
+    api.importProjects.mockResolvedValue([{ ...candy(), id: 'p-copy' }])
     const { sync, state } = await setup()
 
     await act(() => sync().copyLocalBoard())
     expect(api.importProjects).toHaveBeenCalledWith(saved().projects)
-    expect(state().activeId).toBe('p-cc')
+    expect(state().projects.map((p) => p.id)).toEqual(['p-copy'])
+    expect(state().activeId).toBe('p-copy')
     expect(sync().localBoard).toBeNull()
     expect(localStorage.getItem(MOVED_KEY)).not.toBeNull()
     // The old copy stays in the browser, just in case

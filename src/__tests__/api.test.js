@@ -49,6 +49,10 @@ describe('api', () => {
     ['deleteCard', ['c1'], 'DELETE', '/api/cards/c1', undefined],
     ['importProjects', [[{ id: 'p1' }]], 'POST', '/api/import', { projects: [{ id: 'p1' }] }],
     ['createProject', [{ name: 'X' }], 'POST', '/api/projects', { name: 'X' }],
+    ['me', [], 'GET', '/api/me', undefined],
+    ['register', ['a@b.co', 'secret12'], 'POST', '/api/register', { email: 'a@b.co', password: 'secret12' }],
+    ['login', ['a@b.co', 'secret12'], 'POST', '/api/login', { email: 'a@b.co', password: 'secret12' }],
+    ['logout', [], 'POST', '/api/logout', undefined],
   ])('%s sends %s to the right address', async (fn, args, method, url, body) => {
     fetchMock.mockResolvedValue(reply(200, {}))
     await api[fn](...args)
