@@ -51,8 +51,11 @@ describe('api', () => {
     ['createProject', [{ name: 'X' }], 'POST', '/api/projects', { name: 'X' }],
     ['me', [], 'GET', '/api/me', undefined],
     ['register', ['a@b.co', 'secret12'], 'POST', '/api/register', { email: 'a@b.co', password: 'secret12' }],
-    ['login', ['a@b.co', 'secret12'], 'POST', '/api/login', { email: 'a@b.co', password: 'secret12' }],
+    ['login', ['a@b.co', 'secret12'], 'POST', '/api/login', { email: 'a@b.co', password: 'secret12', remember: true }],
+    ['login', ['a@b.co', 'secret12', false], 'POST', '/api/login', { email: 'a@b.co', password: 'secret12', remember: false }],
     ['logout', [], 'POST', '/api/logout', undefined],
+    ['forgotPassword', ['a@b.co'], 'POST', '/api/forgot-password', { email: 'a@b.co' }],
+    ['resetPassword', ['tok', 'secret12'], 'POST', '/api/reset-password', { token: 'tok', password: 'secret12' }],
   ])('%s sends %s to the right address', async (fn, args, method, url, body) => {
     fetchMock.mockResolvedValue(reply(200, {}))
     await api[fn](...args)
@@ -68,24 +71,24 @@ describe('api', () => {
   })
 
   it("throws the server's error message with its status", async () => {
-    fetchMock.mockResolvedValue(reply(409, { error: 'The key MID is already used' }))
+    fetchMock.mockResolvedValue(reply(409, { error: 'Ginagamit na ng ibang proyekto ang susi na MID' }))
     const err = await failure(api.createProject({}))
     expect(err).toBeInstanceOf(ApiError)
-    expect(err).toMatchObject({ status: 409, message: 'The key MID is already used' })
+    expect(err).toMatchObject({ status: 409, message: 'Ginagamit na ng ibang proyekto ang susi na MID' })
   })
 
   it("says it can't reach the server when the request doesn't get through", async () => {
     fetchMock.mockRejectedValue(new TypeError('Failed to fetch'))
-    expect(await failure(api.listProjects())).toMatchObject({ status: 0, message: "Can't reach the server" })
+    expect(await failure(api.listProjects())).toMatchObject({ status: 0, message: "Hindi maabot ang server" })
   })
 
   it("treats a 5xx without our { error } as the server being off (Vite's proxy)", async () => {
     fetchMock.mockResolvedValue(reply(502, 'Bad Gateway'))
-    expect(await failure(api.listProjects())).toMatchObject({ status: 0, message: "Can't reach the server" })
+    expect(await failure(api.listProjects())).toMatchObject({ status: 0, message: "Hindi maabot ang server" })
   })
 
   it('names the status of other failures without a message', async () => {
     fetchMock.mockResolvedValue(reply(404, 'nope'))
-    expect(await failure(api.listProjects())).toMatchObject({ status: 404, message: 'Request failed (404)' })
+    expect(await failure(api.listProjects())).toMatchObject({ status: 404, message: 'Hindi natuloy ang request (404)' })
   })
 })

@@ -12,6 +12,7 @@ Daloy (Filipino for "flow") is a kanban board for keeping track of tasks across 
 - Cards with a type, priority, assignee, due date and labels
 - Dark theme (*Gabi sa Ilog*) and light theme (*Banig*)
 - Accounts: log in with your email and password, and see only your own projects
+- Forgot your password? Get a link to choose a new one
 - Everything is saved on a small server with a SQLite database
 
 ## Running it
@@ -36,6 +37,19 @@ The database file is made on the first run. To start over, stop the server and d
 
 If you used the version from before accounts, the server removes the projects saved then the first time it starts. They had no owner, so they aren't given to anyone.
 
+### Forgot password
+
+"Forgot password?" on the login screen asks for your email and sends a link for choosing a new password. The link works once, for 1 hour, and only the newest one works. Saving the new password logs out every other browser using the account.
+
+Daloy can't send emails yet, so the server prints the link in its terminal instead:
+
+```
+Password reset link for you@example.com (works for 60 minutes):
+  http://localhost:5173/#reset=...
+```
+
+Open that link in the browser. To send real emails, write a mailer that uses an email service (see `server/mailer.js`) and pass it to `createApp` in `server/index.js`. If the app isn't at http://localhost:5173, set `APP_URL` so the links point to the right place.
+
 If the server isn't running, the app says it can't reach it and offers to try again. If a change can't be saved, the app shows why and reloads the board, so it never shows changes that weren't saved.
 
 ### Moving a board saved by an older version
@@ -50,6 +64,8 @@ Older versions saved the board in the browser. If the app finds one after you lo
 | POST | `/api/login` | Log in: `{ email, password }` |
 | POST | `/api/logout` | Log out this browser |
 | GET | `/api/me` | Who is logged in: `{ user: { id, email } }` |
+| POST | `/api/forgot-password` | Email a reset link: `{ email }`. Answers 204 whether or not an account uses the email |
+| POST | `/api/reset-password` | Choose a new password with the link's token and log in: `{ token, password }` |
 | GET | `/api/projects` | All projects with their columns and cards |
 | POST | `/api/projects` | Create a project: `{ name, key, icon, id? }` |
 | PATCH | `/api/projects/:id` | Change a project's `name` or `icon` |
@@ -60,11 +76,11 @@ Older versions saved the board in the browser. If the app finds one after you lo
 | DELETE | `/api/cards/:id` | Delete a card |
 | POST | `/api/import` | Replace all your projects with the ones sent: `{ projects: [...] }` |
 
-Everything except `/api/health`, `/api/register`, `/api/login` and `/api/logout` needs you to be logged in. Logging in sets a `daloy_session` cookie that the browser sends with every request; it lasts 30 days. Another user's projects and cards answer 404, as if they weren't there.
+Everything except `/api/health`, `/api/register`, `/api/login`, `/api/logout`, `/api/forgot-password` and `/api/reset-password` needs you to be logged in. Logging in sets a `daloy_session` cookie that the browser sends with every request; it lasts 30 days. Another user's projects and cards answer 404, as if they weren't there.
 
-Errors come back as `{ "error": "what went wrong" }` with a 400, 401, 404, 409, 429 or 500 status. After 10 wrong passwords, logging in from the same address pauses for 15 minutes.
+Errors come back as `{ "error": "what went wrong" }` with a 400, 401, 404, 409, 429 or 500 status. After 10 wrong passwords, logging in from the same address pauses for 15 minutes. After 5 reset emails in an hour, asking for more from the same address pauses too.
 
-Passwords are stored only as scrypt hashes, and session tokens only as SHA-256 hashes. Set `NODE_ENV=production` when serving over HTTPS so the cookie is only sent securely.
+Passwords are stored only as scrypt hashes, and session and reset tokens only as SHA-256 hashes. Set `NODE_ENV=production` when serving over HTTPS so the cookie is only sent securely.
 
 ## Other commands
 

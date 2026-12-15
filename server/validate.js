@@ -83,21 +83,51 @@ const CARD_RULES = {
   status: (v) => oneOf(v, 'status', STATUS_IDS),
 }
 
-// POST /api/register and POST /api/login: body { email, password }.
 // Emails are trimmed and lowercased, so Joana@Mail.com and joana@mail.com
-// are the same account. Passwords are kept exactly as typed.
-// newAccount: a new password must be at least 8 characters.
+// are the same account
+function email(value) {
+  if (typeof value !== 'string' || !value.trim()) throw bad('Ilagay ang iyong email')
+  const v = value.trim().toLowerCase()
+  if (v.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) throw bad('Maglagay ng email na tulad ng pangalan@example.com')
+  return v
+}
+
+// Passwords are kept exactly as typed. isNew: a new password must be at least
+// 8 characters.
+function password(value, { isNew }) {
+  if (typeof value !== 'string' || value === '') throw bad('Ilagay ang iyong password')
+  if (value.length > 200) throw bad('Hanggang 200 character lang ang password')
+  if (isNew && value.length < 8) throw bad('Dapat hindi bababa sa 8 character ang password')
+  return value
+}
+
+// POST /api/register and POST /api/login: body { email, password, remember? }.
+// newAccount: the password is a new one.
+// remember ("Tandaan ako" on the login form) is true unless it is sent as false.
 export function parseCredentials(body, { newAccount = false } = {}) {
   if (!isObject(body)) throw bad('Request body must be a JSON object')
-  if (typeof body.email !== 'string' || !body.email.trim()) throw bad('Enter your email')
-  const email = body.email.trim().toLowerCase()
-  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw bad('Enter an email like name@example.com')
+  if (body.remember !== undefined && typeof body.remember !== 'boolean') throw bad('remember must be true or false')
+  return {
+    email: email(body.email),
+    password: password(body.password, { isNew: newAccount }),
+    remember: body.remember ?? true,
+  }
+}
 
-  if (typeof body.password !== 'string' || body.password === '') throw bad('Enter your password')
-  const { password } = body
-  if (password.length > 200) throw bad('The password must be at most 200 characters')
-  if (newAccount && password.length < 8) throw bad('The password must be at least 8 characters')
-  return { email, password }
+// POST /api/forgot-password: body { email }
+export function parseEmail(body) {
+  if (!isObject(body)) throw bad('Request body must be a JSON object')
+  return { email: email(body.email) }
+}
+
+export const RESET_LINK_FAILED = 'Hindi na gumagana ang reset link na ito. Humingi ng bago.'
+
+// POST /api/reset-password: body { token, password }. The token comes from the
+// emailed link; one that couldn't be real gets the same answer as a used one.
+export function parsePasswordReset(body) {
+  if (!isObject(body)) throw bad('Request body must be a JSON object')
+  if (typeof body.token !== 'string' || !/^[\w-]{43}$/.test(body.token)) throw bad(RESET_LINK_FAILED)
+  return { token: body.token, password: password(body.password, { isNew: true }) }
 }
 
 // POST /api/projects. id is optional: the app may make its own so it can show

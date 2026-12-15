@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { parseISO, toISO, todayISO } from './dates'
+import { LOCALE, parseISO, toISO, todayISO } from './dates'
 import { TYPES } from './store'
 import { Avatar, CalendarIcon, DueChip, TypeIcon, typeLabel } from './ui'
 
@@ -113,7 +113,7 @@ function TypeMenu({ value, onPick }) {
 }
 
 /* ---------------- due date ---------------- */
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const WEEKDAYS = ['Lin', 'Lun', 'Mar', 'Miy', 'Huw', 'Biy', 'Sab']
 
 function DuePanel({ value, onPick }) {
   const inputId = useId()
@@ -130,12 +130,12 @@ function DuePanel({ value, onPick }) {
 
   const offset = new Date(view.y, view.m, 1).getDay()
   const days = Array.from({ length: 42 }, (_, i) => new Date(view.y, view.m, 1 - offset + i))
-  const monthName = new Date(view.y, view.m, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
+  const monthName = new Date(view.y, view.m, 1).toLocaleDateString(LOCALE, { month: 'long', year: 'numeric' })
 
   return (
     <div className="due-panel">
       <label className="pop-label" htmlFor={inputId}>
-        Due date
+        Takdang petsa
       </label>
       <div className="due-input">
         <input
@@ -158,18 +158,18 @@ function DuePanel({ value, onPick }) {
           }}
         />
         {value && (
-          <button type="button" className="due-clear" aria-label="Clear due date" title="Clear" onClick={() => onPick('', false)}>
+          <button type="button" className="due-clear" aria-label="Alisin ang takdang petsa" title="Alisin" onClick={() => onPick('', false)}>
             ✕
           </button>
         )}
       </div>
 
       <div className="cal-head">
-        <button type="button" aria-label="Previous year" onClick={() => shift(-12)}>«</button>
-        <button type="button" aria-label="Previous month" onClick={() => shift(-1)}>‹</button>
+        <button type="button" aria-label="Nakaraang taon" onClick={() => shift(-12)}>«</button>
+        <button type="button" aria-label="Nakaraang buwan" onClick={() => shift(-1)}>‹</button>
         <strong aria-live="polite">{monthName}</strong>
-        <button type="button" aria-label="Next month" onClick={() => shift(1)}>›</button>
-        <button type="button" aria-label="Next year" onClick={() => shift(12)}>»</button>
+        <button type="button" aria-label="Susunod na buwan" onClick={() => shift(1)}>›</button>
+        <button type="button" aria-label="Susunod na taon" onClick={() => shift(12)}>»</button>
       </div>
       <div className="cal-grid" role="grid" aria-label={monthName}>
         {WEEKDAYS.map((w) => (
@@ -189,7 +189,7 @@ function DuePanel({ value, onPick }) {
               type="button"
               className={cls}
               aria-pressed={iso === value}
-              aria-label={d.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
+              aria-label={d.toLocaleDateString(LOCALE, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}
               onClick={() => onPick(iso, true)}
             >
               {d.getDate()}
@@ -211,9 +211,9 @@ function PeoplePanel({ value, people, onPick }) {
 
   const matches = people.filter((p) => p.toLowerCase().includes(lower))
   const options = [
-    ...(lower && !'unassigned'.includes(lower) ? [] : [{ name: '', text: 'Unassigned' }]),
+    ...(lower && !'walang nakatalaga'.includes(lower) ? [] : [{ name: '', text: 'Walang nakatalaga' }]),
     ...matches.map((p) => ({ name: p, text: p })),
-    ...(query && !people.some((p) => p.toLowerCase() === lower) ? [{ name: query, text: `Assign to “${query}”`, add: true }] : []),
+    ...(query && !people.some((p) => p.toLowerCase() === lower) ? [{ name: query, text: `Italaga kay “${query}”`, add: true }] : []),
   ]
   const current = Math.min(active, options.length - 1)
 
@@ -222,8 +222,8 @@ function PeoplePanel({ value, people, onPick }) {
       <input
         autoFocus
         className="pop-search"
-        placeholder="Search for people"
-        aria-label="Search for people"
+        placeholder="Maghanap ng tao"
+        aria-label="Maghanap ng tao"
         role="combobox"
         aria-expanded="true"
         aria-controls={listId}
@@ -246,7 +246,7 @@ function PeoplePanel({ value, people, onPick }) {
           }
         }}
       />
-      <ul id={listId} role="listbox" aria-label="People" className="pop-list">
+      <ul id={listId} role="listbox" aria-label="Mga tao" className="pop-list">
         {options.map((o, i) => (
           <li
             key={`${o.add ? 'add:' : ''}${o.name}`}
@@ -262,14 +262,14 @@ function PeoplePanel({ value, people, onPick }) {
             {o.name === value && !o.add && <span className="pop-check" aria-hidden="true">✓</span>}
           </li>
         ))}
-        {options.length === 0 && <li className="pop-empty">No people found</li>}
+        {options.length === 0 && <li className="pop-empty">Walang nahanap na tao</li>}
       </ul>
     </div>
   )
 }
 
 /* ---------------------------------------------------------------------
-   Quick add: "＋ Create" at the bottom of a column opens a small composer
+   Quick add: "+ Magdagdag" at the bottom of a column opens a small composer
    with type, due date and assignee pickers.
    --------------------------------------------------------------------- */
 export default function QuickAdd({ people, onAdd }) {
@@ -342,8 +342,8 @@ export default function QuickAdd({ people, onAdd }) {
         rows={2}
         value={title}
         onChange={(e) => setTitle(e.target.value)}
-        placeholder="What needs to be done?"
-        aria-label="New issue title"
+        placeholder="Ano ang kailangang gawin?"
+        aria-label="Pamagat ng bagong gawain"
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault()
@@ -357,8 +357,8 @@ export default function QuickAdd({ people, onAdd }) {
           ref={typeRef}
           type="button"
           className={`qa-tool qa-type${pop === 'type' ? ' open' : ''}`}
-          aria-label={`Issue type: ${typeLabel(type)}`}
-          title={`Issue type: ${typeLabel(type)}`}
+          aria-label={`Uri ng gawain: ${typeLabel(type)}`}
+          title={`Uri ng gawain: ${typeLabel(type)}`}
           aria-haspopup="menu"
           aria-expanded={pop === 'type'}
           onClick={() => toggle('type')}
@@ -373,8 +373,8 @@ export default function QuickAdd({ people, onAdd }) {
           ref={dueRef}
           type="button"
           className={`qa-tool${pop === 'due' ? ' open' : ''}${dueDate ? ' set' : ''}`}
-          aria-label={dueDate ? `Due date: ${dueDate}` : 'Set due date'}
-          title={dueDate ? 'Change due date' : 'Due date'}
+          aria-label={dueDate ? `Takdang petsa: ${dueDate}` : 'Magtakda ng petsa'}
+          title={dueDate ? 'Palitan ang takdang petsa' : 'Takdang petsa'}
           aria-haspopup="dialog"
           aria-expanded={pop === 'due'}
           onClick={() => toggle('due')}
@@ -386,8 +386,8 @@ export default function QuickAdd({ people, onAdd }) {
           ref={peopleRef}
           type="button"
           className={`qa-tool${pop === 'people' ? ' open' : ''}`}
-          aria-label={assignee ? `Assignee: ${assignee}` : 'Assignee: unassigned'}
-          title={assignee ? `Assignee: ${assignee}` : 'Assignee'}
+          aria-label={assignee ? `Nakatalaga: ${assignee}` : 'Nakatalaga: wala'}
+          title={assignee ? `Nakatalaga: ${assignee}` : 'Nakatalaga'}
           aria-haspopup="dialog"
           aria-expanded={pop === 'people'}
           onClick={() => toggle('people')}
@@ -400,8 +400,8 @@ export default function QuickAdd({ people, onAdd }) {
           type="submit"
           className="qa-submit"
           disabled={!title.trim()}
-          aria-label="Create issue"
-          title="Create (Enter)"
+          aria-label="Gumawa ng gawain"
+          title="Gumawa (Enter)"
         >
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
             <path d="M12.5 3v5.5a1.5 1.5 0 0 1-1.5 1.5H4M6.5 7.2 3.8 10l2.7 2.8" stroke="currentColor" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
@@ -410,7 +410,7 @@ export default function QuickAdd({ people, onAdd }) {
       </div>
 
       {pop === 'type' && (
-        <Popover anchorRef={typeRef} onClose={() => setPop(null)} label="Issue type">
+        <Popover anchorRef={typeRef} onClose={() => setPop(null)} label="Uri ng gawain">
           <TypeMenu
             value={type}
             onPick={(t) => {
@@ -421,7 +421,7 @@ export default function QuickAdd({ people, onAdd }) {
         </Popover>
       )}
       {pop === 'due' && (
-        <Popover anchorRef={dueRef} onClose={() => setPop(null)} label="Due date">
+        <Popover anchorRef={dueRef} onClose={() => setPop(null)} label="Takdang petsa">
           <DuePanel
             value={dueDate}
             onPick={(d, finished) => {
@@ -432,7 +432,7 @@ export default function QuickAdd({ people, onAdd }) {
         </Popover>
       )}
       {pop === 'people' && (
-        <Popover anchorRef={peopleRef} onClose={() => setPop(null)} label="Assignee">
+        <Popover anchorRef={peopleRef} onClose={() => setPop(null)} label="Nakatalaga">
           <PeoplePanel
             value={assignee}
             people={people}

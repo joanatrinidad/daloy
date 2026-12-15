@@ -16,6 +16,9 @@ export const DEFAULT_DB_PATH = fileURLToPath(new URL('./daloy.db', import.meta.u
 // a cookie; only a hash of that token is stored here, so someone who reads
 // this file still can't log in as anyone.
 //
+// password_resets: one row per "forgot password" link that still works. Like
+// sessions, only a hash of the link's token is stored.
+//
 // projects: belong to one user. next_num is the number the next card gets in
 // its key (MID-1, MID-2, ...). position keeps the user's projects in the order
 // they were made. Keys only need to be unique for each user.
@@ -24,8 +27,8 @@ export const DEFAULT_DB_PATH = fileURLToPath(new URL('./daloy.db', import.meta.u
 // stores which column it is in (status) and where it sits in that column
 // (position: 0 is the top).
 //
-// ON DELETE CASCADE: deleting a user deletes their sessions and projects, and
-// deleting a project deletes its cards.
+// ON DELETE CASCADE: deleting a user deletes their sessions, reset links and
+// projects, and deleting a project deletes its cards.
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS users (
     id            TEXT PRIMARY KEY,
@@ -38,6 +41,12 @@ const SCHEMA = `
     token_hash  TEXT PRIMARY KEY,
     user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     expires_at  INTEGER NOT NULL  -- milliseconds since 1970, like Date.now()
+  );
+
+  CREATE TABLE IF NOT EXISTS password_resets (
+    token_hash  TEXT PRIMARY KEY,
+    user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at  INTEGER NOT NULL
   );
 
   CREATE TABLE IF NOT EXISTS projects (
@@ -69,6 +78,7 @@ const SCHEMA = `
   CREATE INDEX IF NOT EXISTS projects_by_user ON projects (user_id, position);
   CREATE INDEX IF NOT EXISTS cards_by_column ON cards (project_id, status, position);
   CREATE INDEX IF NOT EXISTS sessions_by_user ON sessions (user_id);
+  CREATE INDEX IF NOT EXISTS password_resets_by_user ON password_resets (user_id);
 `
 
 // The version of the tables above. SQLite keeps a spare number in the file
@@ -76,7 +86,8 @@ const SCHEMA = `
 // database file has, so an older file can be brought up to date.
 //   1: projects and cards, without accounts
 //   2: accounts; every project belongs to a user
-const VERSION = 2
+//   3: "forgot password" links (a new table; nothing else changes)
+const VERSION = 3
 
 // path can be ':memory:' for a throwaway database (used by the tests).
 // onUpgrade(message) is told about changes made to an older database.
@@ -96,6 +107,8 @@ export function openDatabase(path = DEFAULT_DB_PATH, { onUpgrade = () => {} } = 
         db.exec('DROP TABLE IF EXISTS cards; DROP TABLE IF EXISTS projects;')
         onUpgrade(`Added accounts. Removed ${n} project(s) saved before accounts existed.`)
       }
+      // CREATE TABLE IF NOT EXISTS only adds the tables a file doesn't have
+      // yet, so a version 2 file keeps its accounts and projects
       db.exec(SCHEMA)
       db.exec(`PRAGMA user_version = ${VERSION}`)
     })

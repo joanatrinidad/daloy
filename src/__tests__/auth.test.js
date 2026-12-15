@@ -6,11 +6,21 @@ import { useAuth } from '../auth'
 
 vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal()
-  return { ...actual, api: { me: vi.fn(), login: vi.fn(), register: vi.fn(), logout: vi.fn() } }
+  return {
+    ...actual,
+    api: {
+      me: vi.fn(),
+      login: vi.fn(),
+      register: vi.fn(),
+      logout: vi.fn(),
+      forgotPassword: vi.fn(),
+      resetPassword: vi.fn(),
+    },
+  }
 })
 
 const JOANA = { id: 'u1', email: 'joana@example.com' }
-const notLoggedIn = () => new ApiError(401, 'Please log in')
+const notLoggedIn = () => new ApiError(401, 'Mag-log in muna')
 
 beforeEach(() => {
   // Start every server call from its default again, so what one test sets up
@@ -41,9 +51,9 @@ describe('useAuth', () => {
   })
 
   it('is offline when the server can not be reached, and retry asks again', async () => {
-    api.me.mockRejectedValueOnce(new ApiError(0, "Can't reach the server"))
+    api.me.mockRejectedValueOnce(new ApiError(0, "Hindi maabot ang server"))
     const auth = await setup()
-    expect(auth()).toMatchObject({ status: 'offline', offlineReason: "Can't reach the server" })
+    expect(auth()).toMatchObject({ status: 'offline', offlineReason: "Hindi maabot ang server" })
 
     await act(() => auth().retry())
     expect(auth()).toMatchObject({ status: 'signedIn', user: JOANA })
@@ -53,14 +63,18 @@ describe('useAuth', () => {
     api.me.mockRejectedValue(notLoggedIn())
     const auth = await setup()
 
-    api.login.mockRejectedValueOnce(new ApiError(401, 'Wrong email or password'))
-    await expect(act(() => auth().login('joana@example.com', 'wrong'))).rejects.toThrow('Wrong email or password')
+    api.login.mockRejectedValueOnce(new ApiError(401, 'Mali ang email o password'))
+    await expect(act(() => auth().login('joana@example.com', 'wrong'))).rejects.toThrow('Mali ang email o password')
     expect(auth().status).toBe('signedOut')
 
     api.login.mockResolvedValueOnce({ user: JOANA })
     await act(() => auth().login('joana@example.com', 'correct horse'))
-    expect(api.login).toHaveBeenLastCalledWith('joana@example.com', 'correct horse')
+    expect(api.login).toHaveBeenLastCalledWith('joana@example.com', 'correct horse', true)
     expect(auth()).toMatchObject({ status: 'signedIn', user: JOANA })
+
+    api.login.mockResolvedValueOnce({ user: JOANA })
+    await act(() => auth().login('joana@example.com', 'correct horse', false))
+    expect(api.login).toHaveBeenLastCalledWith('joana@example.com', 'correct horse', false)
   })
 
   it('makes an account and is signed in with it', async () => {
@@ -72,6 +86,38 @@ describe('useAuth', () => {
     expect(auth()).toMatchObject({ status: 'signedIn', user: JOANA })
   })
 
+  it('asks for a reset email, staying signed out', async () => {
+    api.me.mockRejectedValue(notLoggedIn())
+    const auth = await setup()
+    await act(() => auth().forgotPassword('joana@example.com'))
+    expect(api.forgotPassword).toHaveBeenCalledWith('joana@example.com')
+    expect(auth().status).toBe('signedOut')
+  })
+
+  it('passes on why asking for a reset email failed', async () => {
+    api.me.mockRejectedValue(notLoggedIn())
+    api.forgotPassword.mockRejectedValue(new ApiError(429, 'Masyadong maraming hiningi na reset email.'))
+    const auth = await setup()
+    await expect(act(() => auth().forgotPassword('joana@example.com'))).rejects.toThrow('Masyadong maraming hiningi na reset email.')
+  })
+
+  it('sets a new password from a reset link and is signed in, without the old notice', async () => {
+    const auth = await setup()
+    act(() => auth().sessionEnded())
+    api.resetPassword.mockResolvedValue({ user: JOANA })
+    await act(() => auth().resetPassword('token-from-link', 'new password'))
+    expect(api.resetPassword).toHaveBeenCalledWith('token-from-link', 'new password')
+    expect(auth()).toMatchObject({ status: 'signedIn', user: JOANA, notice: null })
+  })
+
+  it('stays signed out when the reset link no longer works', async () => {
+    api.me.mockRejectedValue(notLoggedIn())
+    api.resetPassword.mockRejectedValue(new ApiError(400, "Hindi na gumagana ang reset link na ito. Humingi ng bago."))
+    const auth = await setup()
+    await expect(act(() => auth().resetPassword('old-token', 'new password'))).rejects.toThrow('Hindi na gumagana')
+    expect(auth().status).toBe('signedOut')
+  })
+
   it('logs out', async () => {
     const auth = await setup()
     await act(() => auth().logout())
@@ -80,9 +126,9 @@ describe('useAuth', () => {
   })
 
   it('stays signed in when the server could not log out', async () => {
-    api.logout.mockRejectedValue(new ApiError(0, "Can't reach the server"))
+    api.logout.mockRejectedValue(new ApiError(0, "Hindi maabot ang server"))
     const auth = await setup()
-    await expect(act(() => auth().logout())).rejects.toThrow("Can't reach the server")
+    await expect(act(() => auth().logout())).rejects.toThrow("Hindi maabot ang server")
     expect(auth()).toMatchObject({ status: 'signedIn', user: JOANA })
   })
 
@@ -92,7 +138,7 @@ describe('useAuth', () => {
     expect(auth()).toMatchObject({
       status: 'signedOut',
       user: null,
-      notice: 'Your session has ended. Please log in again.',
+      notice: 'Natapos na ang iyong session. Mag-log in muli.',
     })
 
     api.login.mockResolvedValue({ user: JOANA })

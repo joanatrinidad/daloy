@@ -4,9 +4,11 @@ import {
   parseCardPatch,
   parseColumns,
   parseCredentials,
+  parseEmail,
   parseImport,
   parseNewCard,
   parseNewProject,
+  parsePasswordReset,
   parseProjectPatch,
 } from '../validate.js'
 
@@ -273,26 +275,70 @@ describe('parseCredentials', () => {
     expect(parseCredentials({ email: '  Joana@Example.COM ', password: ' spaced pass ' })).toEqual({
       email: 'joana@example.com',
       password: ' spaced pass ',
+      remember: true,
     })
   })
 
+  it('remembers the login unless remember is sent as false', () => {
+    expect(parseCredentials({ email: 'a@b.co', password: 'x', remember: false }).remember).toBe(false)
+    expect(parseCredentials({ email: 'a@b.co', password: 'x', remember: true }).remember).toBe(true)
+    expect400(() => parseCredentials({ email: 'a@b.co', password: 'x', remember: 'no' }), 'remember must be true or false')
+  })
+
   it.each([
-    [{ password: 'correct horse' }, 'Enter your email'],
-    [{ email: '   ', password: 'correct horse' }, 'Enter your email'],
-    [{ email: 'joana', password: 'correct horse' }, 'Enter an email like name@example.com'],
-    [{ email: 'jo ana@example.com', password: 'correct horse' }, 'Enter an email like name@example.com'],
-    [{ email: `${'a'.repeat(250)}@b.co`, password: 'correct horse' }, 'Enter an email like name@example.com'],
-    [{ email: 'joana@example.com' }, 'Enter your password'],
-    [{ email: 'joana@example.com', password: '' }, 'Enter your password'],
-    [{ email: 'joana@example.com', password: 42 }, 'Enter your password'],
-    [{ email: 'joana@example.com', password: 'x'.repeat(201) }, 'at most 200 characters'],
+    [{ password: 'correct horse' }, 'Ilagay ang iyong email'],
+    [{ email: '   ', password: 'correct horse' }, 'Ilagay ang iyong email'],
+    [{ email: 'joana', password: 'correct horse' }, 'Maglagay ng email na tulad ng pangalan@example.com'],
+    [{ email: 'jo ana@example.com', password: 'correct horse' }, 'Maglagay ng email na tulad ng pangalan@example.com'],
+    [{ email: `${'a'.repeat(250)}@b.co`, password: 'correct horse' }, 'Maglagay ng email na tulad ng pangalan@example.com'],
+    [{ email: 'joana@example.com' }, 'Ilagay ang iyong password'],
+    [{ email: 'joana@example.com', password: '' }, 'Ilagay ang iyong password'],
+    [{ email: 'joana@example.com', password: 42 }, 'Ilagay ang iyong password'],
+    [{ email: 'joana@example.com', password: 'x'.repeat(201) }, 'Hanggang 200 character'],
   ])('rejects %j', (body, message) => {
     expect400(() => parseCredentials(body), message)
   })
 
   it('asks for at least 8 characters only for a new account', () => {
-    expect(parseCredentials({ email: 'a@b.co', password: 'short' })).toEqual({ email: 'a@b.co', password: 'short' })
-    expect400(() => parseCredentials({ email: 'a@b.co', password: 'short' }, { newAccount: true }), 'at least 8 characters')
+    expect(parseCredentials({ email: 'a@b.co', password: 'short' })).toEqual({ email: 'a@b.co', password: 'short', remember: true })
+    expect400(() => parseCredentials({ email: 'a@b.co', password: 'short' }, { newAccount: true }), 'hindi bababa sa 8 character')
     expect(parseCredentials({ email: 'a@b.co', password: '12345678' }, { newAccount: true }).password).toBe('12345678')
+  })
+})
+
+describe('parseEmail', () => {
+  it('trims and lowercases the email, and ignores anything else sent', () => {
+    expect(parseEmail({ email: ' Joana@Example.COM ', password: 'x' })).toEqual({ email: 'joana@example.com' })
+  })
+
+  it.each([
+    [{}, 'Ilagay ang iyong email'],
+    [{ email: 'joana' }, 'Maglagay ng email na tulad ng pangalan@example.com'],
+    [null, 'JSON object'],
+  ])('rejects %j', (body, message) => {
+    expect400(() => parseEmail(body), message)
+  })
+})
+
+describe('parsePasswordReset', () => {
+  const TOKEN = 'a'.repeat(40) + '-_1' // 43 characters, like a real one
+
+  it('keeps the token and the new password', () => {
+    expect(parsePasswordReset({ token: TOKEN, password: 'new password' })).toEqual({ token: TOKEN, password: 'new password' })
+  })
+
+  it.each([
+    [{ password: 'new password' }],
+    [{ token: 42, password: 'new password' }],
+    [{ token: 'too-short', password: 'new password' }],
+    [{ token: `${TOKEN.slice(1)}!`, password: 'new password' }],
+  ])('calls a token that could not be real a link that no longer works: %j', (body) => {
+    expect400(() => parsePasswordReset(body), "Hindi na gumagana ang reset link na ito. Humingi ng bago.")
+  })
+
+  it('needs a new password of 8 to 200 characters', () => {
+    expect400(() => parsePasswordReset({ token: TOKEN }), 'Ilagay ang iyong password')
+    expect400(() => parsePasswordReset({ token: TOKEN, password: 'short' }), 'hindi bababa sa 8 character')
+    expect400(() => parsePasswordReset({ token: TOKEN, password: 'x'.repeat(201) }), 'Hanggang 200 character')
   })
 })

@@ -12,7 +12,7 @@ export class ApiError extends Error {
   }
 }
 
-const UNREACHABLE = "Can't reach the server"
+const UNREACHABLE = 'Hindi maabot ang server'
 
 async function request(method, path, body) {
   let res
@@ -32,7 +32,7 @@ async function request(method, path, body) {
   // Our server always explains errors as { error }. A 5xx without that came
   // from Vite's proxy: the server isn't running.
   if (data?.error) throw new ApiError(res.status, data.error)
-  throw new ApiError(res.status >= 500 ? 0 : res.status, res.status >= 500 ? UNREACHABLE : `Request failed (${res.status})`)
+  throw new ApiError(res.status >= 500 ? 0 : res.status, res.status >= 500 ? UNREACHABLE : `Hindi natuloy ang request (${res.status})`)
 }
 
 const at = (id) => encodeURIComponent(id)
@@ -44,8 +44,13 @@ export const api = {
   // nobody is logged in
   me: () => request('GET', '/me'),
   register: (email, password) => request('POST', '/register', { email, password }),
-  login: (email, password) => request('POST', '/login', { email, password }),
+  // remember: false ends the login when the browser closes
+  login: (email, password, remember = true) => request('POST', '/login', { email, password, remember }),
   logout: () => request('POST', '/logout'),
+  // Emails a reset link if an account uses this email; answers null either way
+  forgotPassword: (email) => request('POST', '/forgot-password', { email }),
+  // token comes from the emailed link; answers { user } and logs in
+  resetPassword: (token, password) => request('POST', '/reset-password', { token, password }),
 
   listProjects: () => request('GET', '/projects'),
   createProject: (project) => request('POST', '/projects', project),
