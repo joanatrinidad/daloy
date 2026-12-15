@@ -78,9 +78,9 @@ describe('loading', () => {
   })
 
   it('goes offline with the reason when the server cannot be reached, and retry loads again', async () => {
-    api.listProjects.mockRejectedValueOnce(new ApiError(0, "Can't reach the server"))
+    api.listProjects.mockRejectedValueOnce(new ApiError(0, "Hindi maabot ang server"))
     const { sync, state } = await setup()
-    expect(sync()).toMatchObject({ status: 'offline', offlineReason: "Can't reach the server", error: null })
+    expect(sync()).toMatchObject({ status: 'offline', offlineReason: "Hindi maabot ang server", error: null })
 
     await act(() => sync().retry())
     expect(sync().status).toBe('ready')
@@ -188,10 +188,10 @@ describe('when a save fails', () => {
     dispatch({ type: 'DELETE_CARD', id: 'c2' })
     expect(active().cards.c1.title).toBe('Lost')
 
-    await act(async () => failing.reject(new ApiError(404, 'Card not found')))
+    await act(async () => failing.reject(new ApiError(404, 'Hindi nahanap ang card')))
     await settle()
 
-    expect(sync().error).toBe("Couldn't save your change: Card not found. The board now shows what is saved.")
+    expect(sync().error).toBe('Hindi na-save ang iyong pagbabago: Hindi nahanap ang card. Ipinapakita na ngayon ng board ang naka-save.')
     expect(api.listProjects).toHaveBeenCalledTimes(2)
     expect(active().cards.c1.title).toBe('Design the onboarding screens')
     expect(active().cards.c2).toBeDefined()
@@ -203,7 +203,7 @@ describe('when a save fails', () => {
   })
 
   it('keeps sending changes made after the reload', async () => {
-    api.deleteCard.mockRejectedValueOnce(new ApiError(404, 'Card not found'))
+    api.deleteCard.mockRejectedValueOnce(new ApiError(404, 'Hindi nahanap ang card'))
     const { dispatch } = await setup()
     dispatch({ type: 'DELETE_CARD', id: 'c2' })
     await settle()
@@ -213,8 +213,8 @@ describe('when a save fails', () => {
   })
 
   it('goes offline without a save error when the server is down', async () => {
-    api.deleteCard.mockRejectedValueOnce(new ApiError(0, "Can't reach the server"))
-    api.listProjects.mockResolvedValueOnce([midnight()]).mockRejectedValueOnce(new ApiError(0, "Can't reach the server"))
+    api.deleteCard.mockRejectedValueOnce(new ApiError(0, "Hindi maabot ang server"))
+    api.listProjects.mockResolvedValueOnce([midnight()]).mockRejectedValueOnce(new ApiError(0, "Hindi maabot ang server"))
     const { dispatch, sync } = await setup()
     dispatch({ type: 'DELETE_CARD', id: 'c2' })
     await settle()
@@ -223,7 +223,7 @@ describe('when a save fails', () => {
 })
 
 describe('when the session ends', () => {
-  const ended = () => new ApiError(401, 'Please log in')
+  const ended = () => new ApiError(401, 'Mag-log in muna')
 
   it('hands over to the login screen if the first load is refused', async () => {
     api.listProjects.mockRejectedValueOnce(ended())
@@ -298,7 +298,7 @@ describe('a board saved in this browser', () => {
 
     await act(() => sync().copyLocalBoard())
     expect(sync().error).toBe(
-      'Couldn\'t copy the board from this browser: Project "Candy Club": priority must be one of: high. The board now shows what is saved.',
+      'Hindi nakopya ang board mula sa browser na ito: Project "Candy Club": priority must be one of: high. Ipinapakita na ngayon ng board ang naka-save.',
     )
     expect(sync().localBoard).toEqual(saved())
     expect(localStorage.getItem(MOVED_KEY)).toBeNull()

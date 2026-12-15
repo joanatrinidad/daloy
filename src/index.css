@@ -445,7 +445,6 @@ input, select, textarea { font: inherit; color: inherit; }
   font-family: var(--font-display); font-weight: var(--display-weight); font-size: calc(1.25rem * var(--display-scale));
   color: var(--text); line-height: 1.1;
 }
-.col-en { font-size: 0.62rem; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-faint); }
 .status-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; align-self: center; background: var(--status-todo); }
 .status-doing .status-dot { background: var(--status-doing); }
 .status-review .status-dot { background: var(--status-review); }
@@ -673,7 +672,18 @@ input, select, textarea { font: inherit; color: inherit; }
   padding: 8px 12px; border-radius: 8px; font-size: 0.875rem;
   background: var(--accent-soft); color: var(--text); border: 1px solid var(--accent);
 }
+.auth-notice p + p { margin-top: 6px; }
 .auth-hint { color: var(--text-faint); font-size: 0.75rem; }
+.auth-password { display: flex; flex-direction: column; gap: 6px; }
+/* "Tandaan ako" on the left, "Nakalimutan ang password?" on the right */
+.auth-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
+.auth-remember {
+  display: inline-flex; align-items: center; gap: 7px; cursor: pointer;
+  font-size: 0.8125rem; color: var(--text-muted);
+}
+.auth-remember input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.auth-forgot { margin: 0 0 0 auto; font-size: 0.8125rem; color: var(--accent-text); }
+.auth-forgot:hover { text-decoration: underline; }
 .auth-submit { padding: 10px 14px; }
 .auth-switch { text-align: center; font-size: 0.875rem; color: var(--text-muted); }
 .auth-switch .link-btn { margin: 0; color: var(--accent-text); font-weight: 600; }

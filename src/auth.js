@@ -4,14 +4,15 @@ import { api } from './api'
 // Who is logged in.
 //
 // Returns { status, user, notice, offlineReason, retry, login, register,
-//           logout, sessionEnded }
+//           forgotPassword, resetPassword, logout, sessionEnded }
 //   status  'checking'  asking the server (on first load)
 //           'signedIn'  user is { id, email }
 //           'signedOut' show the login screen; notice may say why
 //           'offline'   the server couldn't be reached; offlineReason says why
 //
-// login and register resolve once logged in, or throw an ApiError whose
-// message the login form shows. logout throws if the server couldn't end the
+// login, register and resetPassword resolve once logged in, or throw an
+// ApiError whose message the form shows. forgotPassword resolves once the
+// server has taken the request. logout throws if the server couldn't end the
 // session, so the app can say so instead of pretending.
 export function useAuth() {
   const [status, setStatus] = useState('checking')
@@ -55,13 +56,15 @@ export function useAuth() {
       setStatus('checking')
       return api.me().then(signedIn, failed)
     },
-    login: async (email, password) => signedIn(await api.login(email, password)),
+    login: async (email, password, remember = true) => signedIn(await api.login(email, password, remember)),
     register: async (email, password) => signedIn(await api.register(email, password)),
+    forgotPassword: (email) => api.forgotPassword(email),
+    resetPassword: async (token, password) => signedIn(await api.resetPassword(token, password)),
     logout: async () => {
       await api.logout()
       signedOut()
     },
     // The server stopped accepting the session (expired, or logged out elsewhere)
-    sessionEnded: () => signedOut('Your session has ended. Please log in again.'),
+    sessionEnded: () => signedOut('Natapos na ang iyong session. Mag-log in muli.'),
   }
 }

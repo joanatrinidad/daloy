@@ -379,7 +379,7 @@ export function useProjects({ onSessionEnded = () => {} } = {}) {
   // Adds a request to the end of the queue. failMessage starts the error shown
   // if it fails.
   const enqueue = useCallback(
-    (send, failMessage = "Couldn't save your change") => {
+    (send, failMessage = 'Hindi na-save ang iyong pagbabago') => {
       const myRound = round.current
       queue.current = queue.current.then(async () => {
         // An earlier save failed and the board was reloaded since this change
@@ -392,7 +392,7 @@ export function useProjects({ onSessionEnded = () => {} } = {}) {
           round.current++
           if (err.status === 401) return sessionEndedRef.current()
           const offline = await load({ quiet: true })
-          if (!offline) setError(`${failMessage}: ${err.message}. The board now shows what is saved.`)
+          if (!offline) setError(`${failMessage}: ${err.message}. Ipinapakita na ngayon ng board ang naka-save.`)
         }
       })
       return queue.current
@@ -425,7 +425,7 @@ export function useProjects({ onSessionEnded = () => {} } = {}) {
       const projects = await api.importProjects(board.projects)
       remember()
       return { type: 'LOADED', projects }
-    }, "Couldn't copy the board from this browser")
+    }, 'Hindi nakopya ang board mula sa browser na ito')
   }
 
   const sync = {

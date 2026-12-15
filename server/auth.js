@@ -11,13 +11,20 @@
 
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto'
 import { promisify } from 'node:util'
+import { transaction } from './db.js'
 import { HttpError } from './errors.js'
 
 const scryptAsync = promisify(scrypt)
 
 export const SESSION_COOKIE = 'daloy_session'
+// "Tandaan ako" ticked: the login lasts SESSION_DAYS, even after the browser
+// is closed. Not ticked: it ends when the browser closes, and at the latest
+// after SHORT_SESSION_DAYS (a browser that restores its tabs may keep it).
 export const SESSION_DAYS = 30
-const DAY = 24 * 60 * 60 * 1000
+export const SHORT_SESSION_DAYS = 1
+export const RESET_MINUTES = 60
+const MINUTE = 60 * 1000
+const DAY = 24 * 60 * MINUTE
 
 // ----- passwords ------------------------------------------------------------
 //
@@ -58,7 +65,7 @@ const publicUser = (row) => ({ id: row.id, email: row.email })
 
 export async function createUser(db, { email, password }) {
   if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) {
-    throw new HttpError(409, 'An account with this email already exists. Log in instead?')
+    throw new HttpError(409, 'May account na ang email na ito. Mag-log in na lang?')
   }
   const passwordHash = await hashPassword(password)
   const id = randomUUID()
@@ -66,7 +73,7 @@ export async function createUser(db, { email, password }) {
     db.prepare('INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)').run(id, email, passwordHash)
   } catch (err) {
     // Someone signed up with the same email while the password was hashing
-    if (/UNIQUE/.test(err.message)) throw new HttpError(409, 'An account with this email already exists. Log in instead?')
+    if (/UNIQUE/.test(err.message)) throw new HttpError(409, 'May account na ang email na ito. Mag-log in na lang?')
     throw err
   }
   return { id, email }
@@ -84,16 +91,19 @@ export async function findUserByLogin(db, { email, password }) {
 
 // ----- sessions -------------------------------------------------------------
 
-// Only the hash of a token is stored (see db.js)
+// 32 random bytes: far too many to guess. Only the hash of a token is stored
+// (see db.js).
+const newToken = () => randomBytes(32).toString('base64url')
 const hashToken = (token) => createHash('sha256').update(token).digest('base64url')
 
-// Returns the token to put in the cookie
-export function startSession(db, userId, now = Date.now()) {
-  const token = randomBytes(32).toString('base64url')
+// Returns the token to put in the cookie. remember: false for a short session
+// (see SHORT_SESSION_DAYS).
+export function startSession(db, userId, { remember = true, now = Date.now() } = {}) {
+  const token = newToken()
   db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(
     hashToken(token),
     userId,
-    now + SESSION_DAYS * DAY,
+    now + (remember ? SESSION_DAYS : SHORT_SESSION_DAYS) * DAY,
   )
   return token
 }
@@ -118,6 +128,51 @@ export function deleteExpiredSessions(db, now = Date.now()) {
   return db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now).changes
 }
 
+// ----- forgotten passwords --------------------------------------------------
+//
+// 1. "Forgot password?" makes a reset token that works for RESET_MINUTES and
+//    emails a link with it (see mailer.js). Only the newest link works.
+// 2. Opening the link and choosing a new password uses the token up, changes
+//    the password and ends every session, in case someone else knew the old
+//    password. The browser that reset it is then logged in again (app.js).
+
+// { user, token } for the link, or null when no account uses this email
+export function startPasswordReset(db, email, now = Date.now()) {
+  db.prepare('DELETE FROM password_resets WHERE expires_at <= ?').run(now)
+  const row = db.prepare('SELECT id, email FROM users WHERE email = ?').get(email)
+  if (!row) return null
+  const token = newToken()
+  transaction(db, () => {
+    db.prepare('DELETE FROM password_resets WHERE user_id = ?').run(row.id)
+    db.prepare('INSERT INTO password_resets (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(
+      hashToken(token),
+      row.id,
+      now + RESET_MINUTES * MINUTE,
+    )
+  })
+  return { user: publicUser(row), token }
+}
+
+const findReset = (db, token, now) =>
+  db.prepare('SELECT user_id FROM password_resets WHERE token_hash = ? AND expires_at > ?').get(hashToken(token), now)
+
+// Sets the new password and returns the user, or null when the token is
+// unknown, already used or expired
+export async function finishPasswordReset(db, { token, password }, now = Date.now()) {
+  if (!findReset(db, token, now)) return null
+  const passwordHash = await hashPassword(password)
+  return transaction(db, () => {
+    // Checked again: the same link may have been used while the password was
+    // hashing, and a link only works once
+    const reset = findReset(db, token, now)
+    if (!reset) return null
+    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, reset.user_id)
+    db.prepare('DELETE FROM password_resets WHERE user_id = ?').run(reset.user_id)
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(reset.user_id)
+    return publicUser(db.prepare('SELECT id, email FROM users WHERE id = ?').get(reset.user_id))
+  })
+}
+
 // ----- the cookie -----------------------------------------------------------
 //
 // httpOnly: page scripts can't read it, so a script injected into the page
@@ -127,15 +182,17 @@ export function deleteExpiredSessions(db, now = Date.now()) {
 // secure: only sent over HTTPS. Turned on in production; local development
 //   uses plain http://localhost.
 // path '/api': only sent to the API.
+// maxAge: how long the browser keeps it. Left out when the login isn't
+//   remembered, which makes the browser forget it when it closes.
 
-export function cookieOptions() {
-  return {
+export function cookieOptions({ remember = true } = {}) {
+  const options = {
     httpOnly: true,
     sameSite: 'lax',
     secure: process.env.NODE_ENV === 'production',
     path: '/api',
-    maxAge: SESSION_DAYS * DAY,
   }
+  return remember ? { ...options, maxAge: SESSION_DAYS * DAY } : options
 }
 
 // Reads one cookie from the request's Cookie header ("a=1; b=2")
@@ -158,7 +215,7 @@ export function readCookie(req, name) {
 export function requireUser(db) {
   return (req, res, next) => {
     const user = userForSession(db, readCookie(req, SESSION_COOKIE))
-    if (!user) throw new HttpError(401, 'Please log in')
+    if (!user) throw new HttpError(401, 'Mag-log in muna')
     req.user = user
     next()
   }
@@ -183,7 +240,7 @@ export function createLimiter({ max, windowMs, message }) {
       const current = hits.get(key)
       if (current && current.count >= max) {
         const minutes = Math.ceil((current.resetAt - now) / 60000)
-        throw new HttpError(429, `${message} Try again in ${minutes} minute${minutes === 1 ? '' : 's'}.`)
+        throw new HttpError(429, `${message} Subukang muli pagkalipas ng ${minutes} minuto.`)
       }
     },
     hit(key, now = Date.now()) {

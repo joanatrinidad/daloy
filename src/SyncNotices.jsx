@@ -7,7 +7,7 @@ export function LoadingScreen() {
     <div className="empty-state" role="status">
       <BaybayinMark size={40} />
       <h1>Sandali lang…</h1>
-      <p>Loading your projects</p>
+      <p>Nilo-load ang iyong mga proyekto</p>
     </div>
   )
 }
@@ -16,12 +16,12 @@ export function OfflineScreen({ reason, onRetry }) {
   return (
     <div className="empty-state" role="alert">
       <BaybayinMark size={40} />
-      <h1>{reason || "Can't reach the server"}</h1>
+      <h1>{reason || 'Hindi maabot ang server'}</h1>
       <p>
-        Start it with <code>npm run dev</code>, then try again.
+        Patakbuhin ito gamit ang <code>npm run dev</code>, saka subukang muli.
       </p>
       <button className="btn primary" onClick={onRetry}>
-        Try again
+        Subukang muli
       </button>
     </div>
   )
@@ -31,7 +31,7 @@ export function SaveError({ message, onDismiss }) {
   return (
     <div className="sync-toast" role="alert">
       <span>{message}</span>
-      <button className="icon-btn" aria-label="Dismiss" title="Dismiss" onClick={onDismiss}>
+      <button className="icon-btn" aria-label="Isara" title="Isara" onClick={onDismiss}>
         ✕
       </button>
     </div>
@@ -42,20 +42,19 @@ export function CopyLocalBoard({ board, onCopy, onSkip }) {
   const projects = board.projects.length
   const cards = board.projects.reduce((n, p) => n + Object.keys(p.cards ?? {}).length, 0)
   return (
-    <section className="copy-banner" aria-label="Board saved in this browser">
+    <section className="copy-banner" aria-label="Board na naka-save sa browser na ito">
       <p>
         <strong>
-          This browser still has a board from before: {projects} {projects === 1 ? 'project' : 'projects'}, {cards}{' '}
-          {cards === 1 ? 'card' : 'cards'}.
+          May board pa mula dati ang browser na ito: {projects} proyekto, {cards} card.
         </strong>{' '}
-        Copy it to your account? It replaces the projects in your account.
+        Kopyahin ito sa iyong account? Papalitan nito ang mga proyekto sa iyong account.
       </p>
       <div className="copy-banner-actions">
         <button className="btn primary small" onClick={onCopy}>
-          Copy to my account
+          Kopyahin sa aking account
         </button>
         <button className="btn ghost small" onClick={onSkip}>
-          No, thanks
+          Huwag na, salamat
         </button>
       </div>
     </section>

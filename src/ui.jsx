@@ -69,7 +69,7 @@ const initials = (name) =>
 export function Avatar({ name, size = 24, active = false }) {
   if (!name) {
     return (
-      <span className="avatar empty" style={{ width: size, height: size }} title="Unassigned" aria-label="Unassigned">
+      <span className="avatar empty" style={{ width: size, height: size }} title="Walang nakatalaga" aria-label="Walang nakatalaga">
         <svg viewBox="0 0 16 16" width={size * 0.6} height={size * 0.6} aria-hidden="true">
           <circle cx="8" cy="5.5" r="3" fill="currentColor" />
           <path d="M2.5 14c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5z" fill="currentColor" />
@@ -89,10 +89,16 @@ export function Avatar({ name, size = 24, active = false }) {
 }
 
 const TYPE_META = {
-  task: { label: 'Task', color: '#5470d6' },
-  story: { label: 'Story', color: '#2f9e7a' },
+  task: { label: 'Gawain', color: '#5470d6' },
+  story: { label: 'Kuwento', color: '#2f9e7a' },
   bug: { label: 'Bug', color: '#d0556f' },
 }
+
+// Filipino names for the board's columns. The server and the data keep the
+// English titles from constants.js; these are only what the screen shows.
+const STATUS_LABELS = { todo: 'Gagawin', doing: 'Ginagawa', review: 'Sinusuri', done: 'Tapos na' }
+
+export const statusLabel = (id) => STATUS_LABELS[id] ?? id
 
 export const typeLabel = (t) => TYPE_META[t]?.label ?? t
 
@@ -112,11 +118,11 @@ export function TypeIcon({ type, size = 16 }) {
 }
 
 const PRIORITY_META = {
-  highest: { label: 'Highest', color: '#e11d48', d: 'M4 9.5l4-3.5 4 3.5M4 6l4-3.5L12 6' },
-  high: { label: 'High', color: '#f43f5e', d: 'M4 10l4-4 4 4' },
-  medium: { label: 'Medium', color: '#c2620a', d: 'M3.5 6.5h9M3.5 9.5h9' },
-  low: { label: 'Low', color: '#2563eb', d: 'M4 6l4 4 4-4' },
-  lowest: { label: 'Lowest', color: '#3b82f6', d: 'M4 6.5l4 3.5 4-3.5M4 10l4 3.5 4-3.5' },
+  highest: { label: 'Pinakamataas', color: '#e11d48', d: 'M4 9.5l4-3.5 4 3.5M4 6l4-3.5L12 6' },
+  high: { label: 'Mataas', color: '#f43f5e', d: 'M4 10l4-4 4 4' },
+  medium: { label: 'Katamtaman', color: '#c2620a', d: 'M3.5 6.5h9M3.5 9.5h9' },
+  low: { label: 'Mababa', color: '#2563eb', d: 'M4 6l4 4 4-4' },
+  lowest: { label: 'Pinakamababa', color: '#3b82f6', d: 'M4 6.5l4 3.5 4-3.5M4 10l4 3.5 4-3.5' },
 }
 
 export const priorityLabel = (p) => PRIORITY_META[p]?.label ?? p
@@ -124,8 +130,8 @@ export const priorityLabel = (p) => PRIORITY_META[p]?.label ?? p
 export function PriorityIcon({ priority, size = 16 }) {
   const meta = PRIORITY_META[priority] ?? PRIORITY_META.medium
   return (
-    <svg viewBox="0 0 16 16" width={size} height={size} role="img" aria-label={`${meta.label} priority`}>
-      <title>{`${meta.label} priority`}</title>
+    <svg viewBox="0 0 16 16" width={size} height={size} role="img" aria-label={`Prayoridad: ${meta.label}`}>
+      <title>{`Prayoridad: ${meta.label}`}</title>
       <path d={meta.d} stroke={meta.color} strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
@@ -143,9 +149,9 @@ export function CalendarIcon({ size = 16 }) {
 export function DueChip({ date, done = false }) {
   if (!date) return null
   const state = done ? '' : dueState(date)
-  const note = { overdue: ' (overdue)', today: ' (today)' }[state] ?? ''
+  const note = { overdue: ' (lampas na)', today: ' (ngayon)' }[state] ?? ''
   return (
-    <span className={`due${state ? ` ${state}` : ''}`} title={`Due ${formatDue(date, true)}${note}`}>
+    <span className={`due${state ? ` ${state}` : ''}`} title={`Takda: ${formatDue(date, true)}${note}`}>
       <CalendarIcon size={13} />
       {formatDue(date)}
     </span>

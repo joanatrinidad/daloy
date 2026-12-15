@@ -1,14 +1,19 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import {
+  RESET_MINUTES,
   SESSION_DAYS,
+  SHORT_SESSION_DAYS,
   checkPassword,
+  cookieOptions,
   createLimiter,
   createUser,
   deleteExpiredSessions,
   endSession,
   findUserByLogin,
+  finishPasswordReset,
   hashPassword,
   readCookie,
+  startPasswordReset,
   startSession,
   userForSession,
 } from '../auth.js'
@@ -95,20 +100,122 @@ describe('users and sessions', () => {
   it('lets a session expire after 30 days, and cleans up expired ones', async () => {
     const user = await createUser(db, { email: 'joana@example.com', password: 'correct horse' })
     const start = Date.UTC(2026, 0, 1)
-    const token = startSession(db, user.id, start)
+    const token = startSession(db, user.id, { now: start })
     expect(SESSION_DAYS).toBe(30)
     expect(userForSession(db, token, start + 30 * DAY - 1)).toEqual(user)
     expect(userForSession(db, token, start + 30 * DAY)).toBeNull()
 
-    startSession(db, user.id, start + 10 * DAY)
+    startSession(db, user.id, { now: start + 10 * DAY })
     expect(deleteExpiredSessions(db, start + 30 * DAY)).toBe(1)
     expect(db.prepare('SELECT COUNT(*) AS n FROM sessions').get().n).toBe(1)
+  })
+
+  it('ends a session that is not remembered after 1 day', async () => {
+    const user = await createUser(db, { email: 'joana@example.com', password: 'correct horse' })
+    const start = Date.UTC(2026, 0, 1)
+    const token = startSession(db, user.id, { remember: false, now: start })
+    expect(SHORT_SESSION_DAYS).toBe(1)
+    expect(userForSession(db, token, start + DAY - 1)).toEqual(user)
+    expect(userForSession(db, token, start + DAY)).toBeNull()
   })
 
   it('finds nobody for a missing or made-up token', () => {
     expect(userForSession(db, null)).toBeNull()
     expect(userForSession(db, 'made-up')).toBeNull()
     expect(() => endSession(db, null)).not.toThrow()
+  })
+})
+
+describe('forgotten passwords', () => {
+  const MINUTE = 60 * 1000
+  let db
+  let joana
+
+  beforeEach(async () => {
+    db = openDatabase(':memory:')
+    joana = await createUser(db, { email: 'joana@example.com', password: 'old password' })
+  })
+
+  const resets = () => db.prepare('SELECT COUNT(*) AS n FROM password_resets').get().n
+
+  it('makes a link token for an account, but nothing for an unknown email', () => {
+    const reset = startPasswordReset(db, 'joana@example.com')
+    expect(reset).toEqual({ user: joana, token: expect.stringMatching(/^[\w-]{43}$/) })
+    expect(startPasswordReset(db, 'nobody@example.com')).toBeNull()
+    expect(resets()).toBe(1)
+  })
+
+  it('keeps only a hash of the token in the database', () => {
+    const { token } = startPasswordReset(db, 'joana@example.com')
+    expect(db.prepare('SELECT token_hash FROM password_resets').get().token_hash).not.toContain(token)
+  })
+
+  it('sets the new password, so only it logs in', async () => {
+    const { token } = startPasswordReset(db, 'joana@example.com')
+    expect(await finishPasswordReset(db, { token, password: 'new password' })).toEqual(joana)
+    expect(await findUserByLogin(db, { email: 'joana@example.com', password: 'new password' })).toEqual(joana)
+    expect(await findUserByLogin(db, { email: 'joana@example.com', password: 'old password' })).toBeNull()
+  })
+
+  it('logs out every session of the account', async () => {
+    const laptop = startSession(db, joana.id)
+    const { token } = startPasswordReset(db, 'joana@example.com')
+    await finishPasswordReset(db, { token, password: 'new password' })
+    expect(userForSession(db, laptop)).toBeNull()
+  })
+
+  it('works only once', async () => {
+    const { token } = startPasswordReset(db, 'joana@example.com')
+    await finishPasswordReset(db, { token, password: 'new password' })
+    expect(await finishPasswordReset(db, { token, password: 'other password' })).toBeNull()
+    expect(await findUserByLogin(db, { email: 'joana@example.com', password: 'new password' })).toEqual(joana)
+    expect(resets()).toBe(0)
+  })
+
+  it('works only once even when the link is used twice at the same moment', async () => {
+    const { token } = startPasswordReset(db, 'joana@example.com')
+    const results = await Promise.all([
+      finishPasswordReset(db, { token, password: 'first password' }),
+      finishPasswordReset(db, { token, password: 'second password' }),
+    ])
+    expect(results.filter(Boolean)).toHaveLength(1)
+  })
+
+  it('stops working after an hour', async () => {
+    const start = Date.UTC(2026, 0, 1)
+    expect(RESET_MINUTES).toBe(60)
+    const { token } = startPasswordReset(db, 'joana@example.com', start)
+    expect(await finishPasswordReset(db, { token, password: 'new password' }, start + 60 * MINUTE)).toBeNull()
+    expect(await finishPasswordReset(db, { token, password: 'new password' }, start + 60 * MINUTE - 1)).toEqual(joana)
+  })
+
+  it('only lets the newest link work', async () => {
+    const first = startPasswordReset(db, 'joana@example.com')
+    const second = startPasswordReset(db, 'joana@example.com')
+    expect(await finishPasswordReset(db, { token: first.token, password: 'new password' })).toBeNull()
+    expect(await finishPasswordReset(db, { token: second.token, password: 'new password' })).toEqual(joana)
+  })
+
+  it('cleans up expired links of every account when a new one is asked for', async () => {
+    await createUser(db, { email: 'mika@example.com', password: 'mika password' })
+    const start = Date.UTC(2026, 0, 1)
+    startPasswordReset(db, 'mika@example.com', start)
+    startPasswordReset(db, 'joana@example.com', start + 61 * MINUTE)
+    expect(resets()).toBe(1)
+  })
+
+  it('finds nothing for a made-up token', async () => {
+    expect(await finishPasswordReset(db, { token: 'x'.repeat(43), password: 'new password' })).toBeNull()
+  })
+})
+
+describe('cookieOptions', () => {
+  it('keeps the cookie for 30 days when remembered, and only until the browser closes otherwise', () => {
+    expect(cookieOptions().maxAge).toBe(SESSION_DAYS * DAY)
+    expect(cookieOptions({ remember: true }).maxAge).toBe(SESSION_DAYS * DAY)
+    const short = cookieOptions({ remember: false })
+    expect(short).not.toHaveProperty('maxAge')
+    expect(short).toMatchObject({ httpOnly: true, sameSite: 'lax', path: '/api' })
   })
 })
 
@@ -131,7 +238,7 @@ describe('readCookie', () => {
 })
 
 describe('createLimiter', () => {
-  const limiter = () => createLimiter({ max: 3, windowMs: 60_000, message: 'Too many tries.' })
+  const limiter = () => createLimiter({ max: 3, windowMs: 60_000, message: 'Masyadong maraming subok.' })
 
   it('allows up to max attempts, then answers 429 with how long to wait', () => {
     const l = limiter()
@@ -148,7 +255,7 @@ describe('createLimiter', () => {
     }
     expect(err).toBeInstanceOf(HttpError)
     expect(err.status).toBe(429)
-    expect(err.message).toBe('Too many tries. Try again in 1 minute.')
+    expect(err.message).toBe('Masyadong maraming subok. Subukang muli pagkalipas ng 1 minuto.')
   })
 
   it('counts each key on its own and starts over after the window', () => {

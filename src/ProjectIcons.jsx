@@ -189,7 +189,7 @@ export const EMOJI_TO_ICON = {
   '🍚': 'bowl', '🐟': 'fish', '🐓': 'rooster', '🦅': 'eagle', '🌼': 'sampaguita', '☀️': 'sun',
 }
 
-export const iconLabel = (id) => ICONS[id]?.label ?? 'Project'
+export const iconLabel = (id) => ICONS[id]?.label ?? 'Proyekto'
 
 export default function ProjectIcon({ icon, size = 24, className = '' }) {
   const art = (ICONS[icon] ?? ICONS.palm).art

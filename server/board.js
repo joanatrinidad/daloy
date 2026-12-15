@@ -118,7 +118,7 @@ export function createProject(db, userId, { id = randomUUID(), name, key, icon }
   return transaction(db, () => {
     refuseTakenId(db, 'projects', id)
     if (db.prepare('SELECT 1 FROM projects WHERE user_id = ? AND key = ?').get(userId, key)) {
-      throw new HttpError(409, `The key ${key} is already used by another project`)
+      throw new HttpError(409, `Ginagamit na ng ibang proyekto ang susi na ${key}`)
     }
     const { pos } = db
       .prepare('SELECT COALESCE(MAX(position) + 1, 0) AS pos FROM projects WHERE user_id = ?')
@@ -257,7 +257,7 @@ export function saveColumns(db, userId, projectId, columns) {
     const sameCards =
       sent.length === actual.length && new Set(sent).size === sent.length && sent.every((cid) => actualSet.has(cid))
     // Usually means the board changed elsewhere (another tab) since it loaded
-    if (!sameCards) throw new HttpError(409, "The cards sent don't match this board. Reload and try again.")
+    if (!sameCards) throw new HttpError(409, 'Hindi tugma ang mga card na ipinadala sa board na ito. I-reload at subukang muli.')
 
     const move = db.prepare('UPDATE cards SET status = ?, position = ? WHERE id = ?')
     for (const col of columns) {

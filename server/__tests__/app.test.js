@@ -7,10 +7,13 @@ import { openDatabase } from '../db.js'
 let db
 let server
 let base
+// A pretend mailer: keeps what would have been emailed
+let mailer
 
 beforeEach(async () => {
   db = openDatabase(':memory:')
-  server = createApp(db).listen(0, 'localhost')
+  mailer = { sendPasswordReset: vi.fn() }
+  server = createApp(db, { mailer, appUrl: 'http://daloy.test/' }).listen(0, 'localhost')
   await new Promise((resolve) => server.once('listening', resolve))
   base = `http://localhost:${server.address().port}/api`
 })
@@ -68,7 +71,7 @@ describe('without logging in', () => {
     ['DELETE', '/cards/c1'],
     ['POST', '/import', { projects: [] }],
   ])('answers 401 to %s %s', async (method, path, body) => {
-    expect(await browser()(method, path, body)).toMatchObject({ status: 401, body: { error: 'Please log in' } })
+    expect(await browser()(method, path, body)).toMatchObject({ status: 401, body: { error: 'Mag-log in muna' } })
   })
 
   it('answers 401 to a made-up session cookie', async () => {
@@ -106,10 +109,10 @@ describe('POST /api/register', () => {
   })
 
   it.each([
-    [{ email: 'joana@example.com', password: 'short' }, 'The password must be at least 8 characters'],
-    [{ email: 'not-an-email', password: PASSWORD }, 'Enter an email like name@example.com'],
-    [{ email: '', password: PASSWORD }, 'Enter your email'],
-    [{ email: 'joana@example.com' }, 'Enter your password'],
+    [{ email: 'joana@example.com', password: 'short' }, 'Dapat hindi bababa sa 8 character ang password'],
+    [{ email: 'not-an-email', password: PASSWORD }, 'Maglagay ng email na tulad ng pangalan@example.com'],
+    [{ email: '', password: PASSWORD }, 'Ilagay ang iyong email'],
+    [{ email: 'joana@example.com' }, 'Ilagay ang iyong password'],
   ])('answers 400 for %j', async (body, error) => {
     const res = await browser()('POST', '/register', body)
     expect(res).toMatchObject({ status: 400, body: { error } })
@@ -120,7 +123,7 @@ describe('POST /api/register', () => {
     await signedUp('joana@example.com')
     expect(await browser()('POST', '/register', { email: 'JOANA@example.com', password: PASSWORD })).toMatchObject({
       status: 409,
-      body: { error: 'An account with this email already exists. Log in instead?' },
+      body: { error: 'May account na ang email na ito. Mag-log in na lang?' },
     })
   })
 })
@@ -134,14 +137,30 @@ describe('POST /api/login', () => {
     const call = browser()
     const res = await call('POST', '/login', { email: 'Joana@example.com', password: PASSWORD })
     expect(res).toMatchObject({ status: 200, body: { user: { email: 'joana@example.com' } } })
+    expect(res.setCookie[0]).toMatch(/; Max-Age=2592000/) // remembered for 30 days by default
     expect((await call('GET', '/me')).status).toBe(200)
+  })
+
+  it('with "Tandaan ako" off, gives a cookie the browser forgets when it closes', async () => {
+    const call = browser()
+    const res = await call('POST', '/login', { email: 'joana@example.com', password: PASSWORD, remember: false })
+    expect(res.status).toBe(200)
+    expect(res.setCookie[0]).toMatch(/^daloy_session=[\w-]{43}/)
+    expect(res.setCookie[0]).not.toMatch(/Max-Age|Expires/)
+    expect((await call('GET', '/me')).status).toBe(200)
+  })
+
+  it('answers 400 when remember is not true or false', async () => {
+    const res = await browser()('POST', '/login', { email: 'joana@example.com', password: PASSWORD, remember: 'yes' })
+    expect(res).toMatchObject({ status: 400, body: { error: 'remember must be true or false' } })
+    expect(res.setCookie).toEqual([])
   })
 
   it('gives the same answer for a wrong password and an unknown email', async () => {
     const wrongPassword = await browser()('POST', '/login', { email: 'joana@example.com', password: 'wrong horse' })
     const unknownEmail = await browser()('POST', '/login', { email: 'nobody@example.com', password: PASSWORD })
     for (const res of [wrongPassword, unknownEmail]) {
-      expect(res).toMatchObject({ status: 401, body: { error: 'Wrong email or password' } })
+      expect(res).toMatchObject({ status: 401, body: { error: 'Mali ang email o password' } })
       expect(res.setCookie).toEqual([])
     }
   })
@@ -152,7 +171,7 @@ describe('POST /api/login', () => {
       expect((await call('POST', '/login', { email: 'joana@example.com', password: `guess ${i}` })).status).toBe(401)
     }
     const res = await call('POST', '/login', { email: 'joana@example.com', password: PASSWORD })
-    expect(res).toMatchObject({ status: 429, body: { error: 'Too many wrong passwords. Try again in 15 minutes.' } })
+    expect(res).toMatchObject({ status: 429, body: { error: 'Masyadong maraming maling password. Subukang muli pagkalipas ng 15 minuto.' } })
   })
 })
 
@@ -171,6 +190,108 @@ describe('POST /api/logout', () => {
 
   it('is fine when not logged in', async () => {
     expect((await browser()('POST', '/logout')).status).toBe(204)
+  })
+})
+
+describe('forgot password', () => {
+  beforeEach(async () => {
+    await signedUp('joana@example.com')
+  })
+
+  // The token in the link the last email had
+  const emailedToken = () => {
+    const { link } = mailer.sendPasswordReset.mock.lastCall[0]
+    return link.split('#reset=')[1]
+  }
+
+  describe('POST /api/forgot-password', () => {
+    it('emails a link to the app with a reset token', async () => {
+      const res = await browser()('POST', '/forgot-password', { email: ' Joana@Example.com' })
+      expect(res).toMatchObject({ status: 204, body: null })
+      expect(mailer.sendPasswordReset).toHaveBeenCalledOnce()
+      expect(mailer.sendPasswordReset).toHaveBeenCalledWith({
+        to: 'joana@example.com',
+        link: expect.stringMatching(/^http:\/\/daloy\.test\/#reset=[\w-]{43}$/),
+        minutes: 60,
+      })
+    })
+
+    it('answers the same for an email without an account, and sends nothing', async () => {
+      const res = await browser()('POST', '/forgot-password', { email: 'nobody@example.com' })
+      expect(res).toMatchObject({ status: 204, body: null })
+      expect(mailer.sendPasswordReset).not.toHaveBeenCalled()
+    })
+
+    it('answers 400 for a missing or bad email', async () => {
+      expect(await browser()('POST', '/forgot-password', {})).toMatchObject({ status: 400, body: { error: 'Ilagay ang iyong email' } })
+      expect((await browser()('POST', '/forgot-password', { email: 'joana' })).status).toBe(400)
+    })
+
+    it('still answers 204 when the email could not be sent, and logs why', async () => {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
+      try {
+        mailer.sendPasswordReset.mockRejectedValue(new Error('mail server down'))
+        expect((await browser()('POST', '/forgot-password', { email: 'joana@example.com' })).status).toBe(204)
+        await vi.waitFor(() => expect(logged).toHaveBeenCalledWith('Could not send the password reset email:', expect.any(Error)))
+      } finally {
+        logged.mockRestore()
+      }
+    })
+
+    it('stops after 5 requests in an hour, with or without an account', async () => {
+      const call = browser()
+      for (let i = 0; i < 5; i++) {
+        expect((await call('POST', '/forgot-password', { email: `person${i}@example.com` })).status).toBe(204)
+      }
+      expect(await call('POST', '/forgot-password', { email: 'joana@example.com' })).toMatchObject({
+        status: 429,
+        body: { error: 'Masyadong maraming hiningi na reset email. Subukang muli pagkalipas ng 60 minuto.' },
+      })
+      expect(mailer.sendPasswordReset).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('POST /api/reset-password', () => {
+    it('sets the new password, logs out other browsers and logs this one in', async () => {
+      const laptop = browser()
+      await laptop('POST', '/login', { email: 'joana@example.com', password: PASSWORD })
+      await browser()('POST', '/forgot-password', { email: 'joana@example.com' })
+
+      const phone = browser()
+      const res = await phone('POST', '/reset-password', { token: emailedToken(), password: 'brand new password' })
+      expect(res).toMatchObject({ status: 200, body: { user: { email: 'joana@example.com' } } })
+      expect(res.setCookie[0]).toMatch(/^daloy_session=[\w-]{43};.*HttpOnly/)
+      expect((await phone('GET', '/me')).status).toBe(200)
+      expect((await laptop('GET', '/me')).status).toBe(401)
+
+      expect((await browser()('POST', '/login', { email: 'joana@example.com', password: PASSWORD })).status).toBe(401)
+      expect((await browser()('POST', '/login', { email: 'joana@example.com', password: 'brand new password' })).status).toBe(200)
+    })
+
+    it('answers 400 to a link used a second time', async () => {
+      await browser()('POST', '/forgot-password', { email: 'joana@example.com' })
+      const token = emailedToken()
+      await browser()('POST', '/reset-password', { token, password: 'brand new password' })
+
+      const again = await browser()('POST', '/reset-password', { token, password: 'other password' })
+      expect(again).toMatchObject({ status: 400, body: { error: "Hindi na gumagana ang reset link na ito. Humingi ng bago." } })
+      expect(again.setCookie).toEqual([])
+    })
+
+    it('answers 400 to a made-up token', async () => {
+      const res = await browser()('POST', '/reset-password', { token: 'x'.repeat(43), password: 'brand new password' })
+      expect(res).toMatchObject({ status: 400, body: { error: "Hindi na gumagana ang reset link na ito. Humingi ng bago." } })
+    })
+
+    it('refuses a short password and keeps the link working', async () => {
+      await browser()('POST', '/forgot-password', { email: 'joana@example.com' })
+      const token = emailedToken()
+      expect(await browser()('POST', '/reset-password', { token, password: 'short' })).toMatchObject({
+        status: 400,
+        body: { error: 'Dapat hindi bababa sa 8 character ang password' },
+      })
+      expect((await browser()('POST', '/reset-password', { token, password: 'long enough now' })).status).toBe(200)
+    })
   })
 })
 
@@ -215,7 +336,7 @@ describe('with a logged-in user', () => {
       expect(made.body).toMatchObject({ name: 'Garden', key: 'GAR', nextNum: 1 })
 
       const again = await call('POST', '/projects', { name: 'Garden 2', key: 'GAR', icon: 'palm' })
-      expect(again).toMatchObject({ status: 409, body: { error: 'The key GAR is already used by another project' } })
+      expect(again).toMatchObject({ status: 409, body: { error: 'Ginagamit na ng ibang proyekto ang susi na GAR' } })
     })
 
     it('renames a project', async () => {
@@ -264,7 +385,7 @@ describe('with a logged-in user', () => {
     it('answers 404 when adding a card to a missing project', async () => {
       expect(await call('POST', '/projects/nope/cards', { title: 'X' })).toMatchObject({
         status: 404,
-        body: { error: 'Project not found' },
+        body: { error: 'Hindi nahanap ang proyekto' },
       })
     })
 
@@ -278,7 +399,7 @@ describe('with a logged-in user', () => {
       expect((await call('DELETE', `/cards/${id}`)).status).toBe(204)
       expect(await call('PATCH', `/cards/${id}`, { title: 'X' })).toMatchObject({
         status: 404,
-        body: { error: 'Card not found' },
+        body: { error: 'Hindi nahanap ang card' },
       })
     })
   })
@@ -356,7 +477,7 @@ describe('with a logged-in user', () => {
     })
 
     it('answers 404 for an unknown API address', async () => {
-      expect(await call('GET', '/nothing')).toMatchObject({ status: 404, body: { error: 'Not found' } })
+      expect(await call('GET', '/nothing')).toMatchObject({ status: 404, body: { error: 'Hindi nahanap' } })
     })
 
     it('answers 500 without details when the server breaks', async () => {
@@ -365,7 +486,7 @@ describe('with a logged-in user', () => {
       expect(await call('GET', '/health')).toMatchObject({ status: 200 })
       expect(await call('GET', '/projects')).toMatchObject({
         status: 500,
-        body: { error: 'Something went wrong on the server' },
+        body: { error: 'Nagkaproblema sa server' },
       })
       expect(logged).toHaveBeenCalledOnce()
       logged.mockRestore()

@@ -4,6 +4,7 @@ import Board from './Board'
 import LoginScreen from './LoginScreen'
 import { IssueModal, ProjectModal } from './Modals'
 import ProjectIcon from './ProjectIcons'
+import ResetPasswordScreen from './ResetPasswordScreen'
 import Scenery from './Scenery'
 import { useProjects } from './store'
 import { CopyLocalBoard, LoadingScreen, OfflineScreen, SaveError } from './SyncNotices'
@@ -19,13 +20,14 @@ import {
   SunIcon,
   TypeIcon,
   priorityLabel,
+  statusLabel,
 } from './ui'
 
 function Sidebar({ projects, activeId, dispatch, onNewProject, open }) {
   return (
-    <nav id="project-nav" className={`sidebar${open ? ' open' : ''}`} aria-label="Projects">
+    <nav id="project-nav" className={`sidebar${open ? ' open' : ''}`} aria-label="Mga proyekto">
       <div className="side-head">
-        <button className="icon-btn" aria-label="Create project" title="Create project" onClick={onNewProject}>
+        <button className="icon-btn" aria-label="Gumawa ng proyekto" title="Gumawa ng proyekto" onClick={onNewProject}>
           ＋
         </button>
         <span className="side-label">Mga Proyekto</span>
@@ -57,14 +59,14 @@ function Progress({ project }) {
   const done = project.columns.find((c) => c.id === 'done')?.cardIds.length ?? 0
   const pct = total ? Math.round((done / total) * 100) : 0
   return (
-    <div className="progress" title={`${done} of ${total} issues done`}>
+    <div className="progress" title={`${done} sa ${total} gawain ang tapos`}>
       <span className="progress-text">
         <strong>{done}</strong> sa {total} tapos
       </span>
       <span
         className="progress-track"
         role="progressbar"
-        aria-label="Issues done"
+        aria-label="Mga gawaing tapos na"
         aria-valuenow={pct}
         aria-valuemin={0}
         aria-valuemax={100}
@@ -77,7 +79,7 @@ function Progress({ project }) {
 
 function ListView({ project, matches, onOpen, decor }) {
   const rows = project.columns.flatMap((col) =>
-    col.cardIds.map((id) => ({ ...project.cards[id], status: col.id, statusTitle: col.title })),
+    col.cardIds.map((id) => ({ ...project.cards[id], status: col.id, statusTitle: statusLabel(col.id) })),
   ).filter(matches)
 
   if (rows.length === 0) return <p className="empty-state small">{decor.noMatch}</p>
@@ -87,13 +89,13 @@ function ListView({ project, matches, onOpen, decor }) {
       <table className="issue-table">
         <thead>
           <tr>
-            <th className="col-type">Type</th>
-            <th>Key</th>
-            <th>Summary</th>
-            <th>Status</th>
-            <th className="col-priority">Priority</th>
-            <th>Due</th>
-            <th>Assignee</th>
+            <th className="col-type">Uri</th>
+            <th>Susi</th>
+            <th>Buod</th>
+            <th>Katayuan</th>
+            <th className="col-priority">Prayoridad</th>
+            <th>Takda</th>
+            <th>Nakatalaga</th>
           </tr>
         </thead>
         <tbody>
@@ -125,7 +127,7 @@ function ListView({ project, matches, onOpen, decor }) {
               <td>
                 <span className="inline">
                   <Avatar name={c.assignee} />{' '}
-                  <span className="assignee-name">{c.assignee || <span className="muted">Unassigned</span>}</span>
+                  <span className="assignee-name">{c.assignee || <span className="muted">Walang nakatalaga</span>}</span>
                 </span>
               </td>
             </tr>
@@ -147,7 +149,7 @@ function Brand({ tagline }) {
 }
 
 function ThemeToggle({ theme, onToggle }) {
-  const label = theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
+  const label = theme === 'dark' ? 'Lumipat sa maliwanag na tema' : 'Lumipat sa madilim na tema'
   return (
     <button className="theme-toggle" onClick={onToggle} aria-label={label} title={label}>
       {theme === 'dark' ? <SunIcon /> : <MoonIcon />}
@@ -248,7 +250,7 @@ function Workspace({ user, theme, toggleTheme, onLogout, onSessionEnded }) {
     try {
       await onLogout()
     } catch (err) {
-      setLogoutError(`Couldn't log out: ${err.message}`)
+      setLogoutError(`Hindi maka-log out: ${err.message}`)
     }
   }
 
@@ -262,7 +264,7 @@ function Workspace({ user, theme, toggleTheme, onLogout, onSessionEnded }) {
       <header className="topbar">
         <button
           className="icon-btn menu-btn"
-          aria-label={drawer ? 'Close projects' : 'Open projects'}
+          aria-label={drawer ? 'Isara ang mga proyekto' : 'Buksan ang mga proyekto'}
           aria-expanded={drawer}
           aria-controls="project-nav"
           onClick={() => setDrawer((d) => !d)}
@@ -294,7 +296,7 @@ function Workspace({ user, theme, toggleTheme, onLogout, onSessionEnded }) {
           <span className="account-email" title={user.email}>
             {user.email}
           </span>
-          <button className="icon-btn" aria-label={`Log out ${user.email}`} title="Log out" onClick={logout}>
+          <button className="icon-btn" aria-label={`Mag-log out (${user.email})`} title="Mag-log out" onClick={logout}>
             <LogoutIcon />
           </button>
         </div>
@@ -342,7 +344,7 @@ function Workspace({ user, theme, toggleTheme, onLogout, onSessionEnded }) {
                 </div>
               </div>
 
-              <div className="tabs" role="tablist" aria-label="Views">
+              <div className="tabs" role="tablist" aria-label="Pagtingin">
                 {[
                   ['board', 'Board'],
                   ['list', 'Listahan'],
@@ -357,8 +359,8 @@ function Workspace({ user, theme, toggleTheme, onLogout, onSessionEnded }) {
 
               <button
                 className="icon-btn search-toggle"
-                aria-label={searching ? 'Close search and clear filters' : 'Search and filter'}
-                title={searching ? 'Close search' : 'Search and filter'}
+                aria-label={searching ? 'Isara ang paghahanap at alisin ang mga filter' : 'Maghanap at mag-filter'}
+                title={searching ? 'Isara ang paghahanap' : 'Maghanap at mag-filter'}
                 aria-expanded={searching}
                 onClick={toggleSearch}
               >
@@ -375,11 +377,11 @@ function Workspace({ user, theme, toggleTheme, onLogout, onSessionEnded }) {
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder={`Maghanap sa ${project.key}…`}
-                    aria-label="Search issues"
+                    aria-label="Maghanap ng gawain"
                   />
                 </label>
                 {assignees.length > 0 && (
-                  <div className="people" role="group" aria-label="Filter by assignee">
+                  <div className="people" role="group" aria-label="I-filter ayon sa nakatalaga">
                     {assignees.map((a) => (
                       <button
                         key={a}
@@ -394,7 +396,7 @@ function Workspace({ user, theme, toggleTheme, onLogout, onSessionEnded }) {
                     <button
                       className="person"
                       aria-pressed={people.includes('')}
-                      title="Unassigned"
+                      title="Walang nakatalaga"
                       onClick={() => togglePerson('')}
                     >
                       <Avatar name="" size={30} />
@@ -403,13 +405,13 @@ function Workspace({ user, theme, toggleTheme, onLogout, onSessionEnded }) {
                 )}
                 {filtered && (
                   <button className="btn ghost small clear-filters" onClick={clearFilters}>
-                    Clear filters
+                    Alisin ang mga filter
                   </button>
                 )}
                 <button
                   className="icon-btn settings-btn"
-                  aria-label="Project settings"
-                  title="Project settings"
+                  aria-label="Mga setting ng proyekto"
+                  title="Mga setting ng proyekto"
                   onClick={() => setModal({ kind: 'project', editing: true })}
                 >
                   ⋯
@@ -479,12 +481,48 @@ function Workspace({ user, theme, toggleTheme, onLogout, onSessionEnded }) {
   )
 }
 
-// Shows the board to a logged-in user, and the login screen to everyone else
+// The token of a "forgot password" link (http://localhost:5173/#reset=...),
+// or null. After the #, so the browser never sends it to any server.
+function readResetToken() {
+  return /^#reset=([\w-]+)$/.exec(window.location.hash)?.[1] ?? null
+}
+
+// Shows the board to a logged-in user, and the login screen to everyone else.
+// Opened from a reset link, it first asks for the new password.
 export default function App() {
   const [theme, toggleTheme] = useTheme()
   const auth = useAuth()
+  const [resetToken, setResetToken] = useState(readResetToken)
+  const [loginMode, setLoginMode] = useState('login')
 
-  if (auth.status === 'signedIn') {
+  // A link pasted into a tab that already shows Daloy only changes the part
+  // after the #, which doesn't reload the page: notice it anyway
+  useEffect(() => {
+    const onHashChange = () => {
+      const token = readResetToken()
+      if (token) setResetToken(token)
+    }
+    window.addEventListener('hashchange', onHashChange)
+    return () => window.removeEventListener('hashchange', onHashChange)
+  }, [])
+
+  // Takes the token out of the address bar, so it isn't kept in the browser
+  // history or copied along with the address
+  useEffect(() => {
+    if (resetToken) window.history.replaceState(null, '', window.location.pathname + window.location.search)
+  }, [resetToken])
+
+  const resetPassword = async (password) => {
+    await auth.resetPassword(resetToken, password)
+    setResetToken(null)
+  }
+
+  const requestNewLink = () => {
+    setResetToken(null)
+    setLoginMode('forgot')
+  }
+
+  if (auth.status === 'signedIn' && !resetToken) {
     return (
       <Workspace
         // A new key per user starts the board fresh, so nothing of one
@@ -512,8 +550,16 @@ export default function App() {
           <LoadingScreen />
         ) : auth.status === 'offline' ? (
           <OfflineScreen reason={auth.offlineReason} onRetry={auth.retry} />
+        ) : resetToken ? (
+          <ResetPasswordScreen onReset={resetPassword} onRequestNew={requestNewLink} />
         ) : (
-          <LoginScreen notice={auth.notice} onLogin={auth.login} onRegister={auth.register} />
+          <LoginScreen
+            notice={auth.notice}
+            initialMode={loginMode}
+            onLogin={auth.login}
+            onRegister={auth.register}
+            onForgot={auth.forgotPassword}
+          />
         )}
       </main>
     </div>

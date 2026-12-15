@@ -19,10 +19,7 @@ import {
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import QuickAdd from './QuickAdd'
-import { Avatar, DueChip, Label, PriorityIcon, TypeIcon } from './ui'
-
-// Filipino column names; the English title shows beside each as a subtitle
-const FILIPINO = { todo: 'Gagawin', doing: 'Ginagawa', review: 'Sinusuri', done: 'Tapos na' }
+import { Avatar, DueChip, Label, PriorityIcon, TypeIcon, statusLabel } from './ui'
 
 // Phones show one column at a time with status tabs above it; a card dropped on a tab moves there
 const TAB = 'tab:'
@@ -52,7 +49,7 @@ function StatusTab({ column, count, active, onSelect }) {
       className={`status-tab status-${column.id}${active ? ' on' : ''}${isOver ? ' over' : ''}`}
       onClick={onSelect}
     >
-      <span className="st-name">{FILIPINO[column.id] ?? column.title}</span>
+      <span className="st-name">{statusLabel(column.id)}</span>
       <span className="st-count">
         <span className="status-dot" aria-hidden="true" />
         {count}
@@ -70,8 +67,8 @@ function DeleteButton({ card, onDelete }) {
     <button
       type="button"
       className={`card-delete${armed ? ' armed' : ''}`}
-      aria-label={armed ? `Confirm delete ${card.key}` : `Delete ${card.key}`}
-      title={armed ? 'Click again to delete' : 'Delete'}
+      aria-label={armed ? `Kumpirmahing burahin ang ${card.key}` : `Burahin ang ${card.key}`}
+      title={armed ? 'I-click muli para burahin' : 'Burahin'}
       onPointerDown={stop}
       onKeyDown={stop}
       onMouseLeave={() => setArmed(false)}
@@ -92,7 +89,7 @@ function DeleteButton({ card, onDelete }) {
           strokeLinejoin="round"
         />
       </svg>
-      {armed && <span>Delete?</span>}
+      {armed && <span>Burahin?</span>}
     </button>
   )
 }
@@ -137,7 +134,7 @@ function SortableCard({ card, onOpen, onDelete }) {
       className={isDragging ? 'dragging' : ''}
       {...attributes}
       {...listeners}
-      aria-label={`${card.key} ${card.title}. Press Enter to open, Space to move.`}
+      aria-label={`${card.key} ${card.title}. Pindutin ang Enter para buksan, Space para ilipat.`}
       onClick={() => onOpen(card.id)}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
@@ -158,13 +155,12 @@ function Column({ column, cards, total, filtered, dispatch, onOpen, decor, peopl
       ref={setNodeRef}
       id={`col-${column.id}`}
       className={`column status-${column.id}${isOver ? ' over' : ''}${shown ? ' shown' : ''}`}
-      aria-label={column.title}
+      aria-label={statusLabel(column.id)}
     >
       <h2>
         <span className="status-dot" aria-hidden="true" />
-        <span className="col-name">{FILIPINO[column.id] ?? column.title}</span>
-        {FILIPINO[column.id] && <span className="col-en">{column.title}</span>}
-        <span className="count">{filtered ? `${cards.length} of ${total}` : total}</span>
+        <span className="col-name">{statusLabel(column.id)}</span>
+        <span className="count">{filtered ? `${cards.length} sa ${total}` : total}</span>
       </h2>
       <SortableContext items={cards.map((c) => c.id)} strategy={verticalListSortingStrategy}>
         <ul className="cards">
@@ -223,7 +219,7 @@ export default function Board({ project, matches, filtered, dispatch, onOpen, de
         dispatch({ type: 'DRAG_END' })
       }}
     >
-      <div className="status-tabs" role="tablist" aria-label="Status">
+      <div className="status-tabs" role="tablist" aria-label="Katayuan">
         {project.columns.map((col) => (
           <StatusTab
             key={col.id}

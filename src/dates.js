@@ -11,12 +11,15 @@ export function parseISO(str) {
 
 export const todayISO = () => toISO(new Date())
 
-// "Dec 10", or "Dec 10, 2027" when it isn't this year
+// Dates are shown in Filipino: "Disyembre", "Huwebes"
+export const LOCALE = 'fil-PH'
+
+// "Dis 10", or "Dis 10, 2027" when it isn't this year
 export function formatDue(str, long = false) {
   const d = parseISO(str)
   const opts = { month: 'short', day: 'numeric' }
   if (long || d.getFullYear() !== new Date().getFullYear()) opts.year = 'numeric'
-  return d.toLocaleDateString(undefined, opts)
+  return d.toLocaleDateString(LOCALE, opts)
 }
 
 // 'overdue' | 'today' | 'soon' (within 2 days) | ''
