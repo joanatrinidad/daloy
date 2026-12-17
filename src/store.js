@@ -28,17 +28,23 @@ export function deriveKey(name, taken = []) {
   return key
 }
 
-function emptyProject({ id, name, key, icon }) {
+// ownerEmail, ownerName: the logged-in user's, who owns a project they make
+function emptyProject({ id, name, key, icon, ownerEmail = '', ownerName = '' }) {
   return {
     id,
     name,
     key,
     icon,
     nextNum: 1,
+    role: 'owner',
+    members: [{ id: null, email: ownerEmail, name: ownerName, role: 'owner', status: 'joined' }],
     columns: STATUSES.map((s) => ({ ...s, cardIds: [] })),
     cards: {},
   }
 }
+
+// Only the owner may rename or delete a project and choose its members
+export const isOwner = (project) => project?.role === 'owner'
 
 const findColumn = (project, cardId) => project.columns.find((c) => c.cardIds.includes(cardId))
 
@@ -176,6 +182,32 @@ export function reducer(state, action) {
     // A drag finished: nothing changes on screen, but the order gets saved
     case 'DRAG_END':
       return state
+    // The server's list of a project's members, after an invite
+    case 'MEMBERS_SAVED':
+      return {
+        ...state,
+        projects: state.projects.map((p) => (p.id === action.projectId ? { ...p, members: action.members } : p)),
+      }
+    // Someone was taken out of a project; the server unassigned their cards
+    case 'MEMBER_REMOVED':
+      return {
+        ...state,
+        projects: state.projects.map((p) => {
+          if (p.id !== action.projectId) return p
+          const gone = p.members.find((m) => m.id === action.memberId)
+          if (!gone) return p
+          const cards = Object.fromEntries(
+            Object.entries(p.cards).map(([id, c]) => [id, c.assignee === gone.email ? { ...c, assignee: '' } : c]),
+          )
+          return { ...p, cards, members: p.members.filter((m) => m.id !== action.memberId) }
+        }),
+      }
+    // The user left a project: it's no longer theirs to see
+    case 'LEFT_PROJECT':
+      return withActive(
+        state.projects.filter((p) => p.id !== action.projectId),
+        state.activeId,
+      )
     default: {
       // Board actions apply to the active project
       const projects = state.projects.map((p) => (p.id === state.activeId ? boardReducer(p, action) : p))
@@ -302,7 +334,11 @@ export function readLocalBoard() {
 //             update"). Changes are sent one at a time, in order.
 //   sync      { status: 'loading' | 'ready' | 'offline', offlineReason,
 //               error, retry, clearError,
-//               localBoard, copyLocalBoard, skipLocalBoard }
+//               localBoard, copyLocalBoard, skipLocalBoard,
+//               members: { invite, rename, resend, remove, leave, accept },
+//               refresh }
+//             The members functions return a promise that rejects with the
+//             server's reason when it says no.
 //
 // If a save fails, the error is shown and the board is reloaded from the
 // server, so the screen never shows changes that weren't saved.
@@ -428,6 +464,57 @@ export function useProjects({ onSessionEnded = () => {} } = {}) {
     }, 'Hindi nakopya ang board mula sa browser na ito')
   }
 
+  // For changes that can't show on screen before the server agrees (inviting
+  // someone, removing them, joining a project): waits its turn after the
+  // saves already queued, then applies the action send() returns.
+  // Unlike dispatch, a failure is thrown, so the form that asked can say why
+  // (e.g. "already invited"); nothing changed, so the board isn't reloaded.
+  const ask = useCallback(
+    (send) => {
+      const run = queue.current.then(async () => {
+        const followUp = await send()
+        if (followUp) commit(reducer(stateRef.current, followUp))
+      })
+      queue.current = run.catch(() => {})
+      return run.catch((err) => {
+        if (err.status === 401) sessionEndedRef.current()
+        throw err
+      })
+    },
+    [commit],
+  )
+
+  const members = {
+    invite: (projectId, email, name = '') =>
+      ask(async () => {
+        const project = await api.inviteMember(projectId, email, name)
+        return { type: 'MEMBERS_SAVED', projectId, members: project.members }
+      }),
+    // Only for someone who hasn't joined yet
+    rename: (projectId, memberId, name) =>
+      ask(async () => {
+        const project = await api.renameMember(projectId, memberId, name)
+        return { type: 'MEMBERS_SAVED', projectId, members: project.members }
+      }),
+    resend: (projectId, memberId) => ask(() => api.resendInvite(projectId, memberId)),
+    remove: (projectId, memberId) =>
+      ask(async () => {
+        await api.removeMember(projectId, memberId)
+        return { type: 'MEMBER_REMOVED', projectId, memberId }
+      }),
+    leave: (projectId, memberId) =>
+      ask(async () => {
+        await api.removeMember(projectId, memberId)
+        return { type: 'LEFT_PROJECT', projectId }
+      }),
+    // Joins the project an invite link is for, then opens it
+    accept: (token) =>
+      ask(async () => {
+        const { projectId } = await api.acceptInvite(token)
+        return { type: 'LOADED', projects: await api.listProjects(), activeId: projectId }
+      }),
+  }
+
   const sync = {
     status,
     offlineReason,
@@ -437,6 +524,10 @@ export function useProjects({ onSessionEnded = () => {} } = {}) {
     localBoard,
     copyLocalBoard,
     skipLocalBoard: remember,
+    members,
+    // Loads the board again after the queued saves, e.g. so a new name of
+    // the user shows in every project. Rejects if it couldn't.
+    refresh: () => ask(async () => ({ type: 'LOADED', projects: await api.listProjects() })),
   }
 
   return [state, dispatch, sync]

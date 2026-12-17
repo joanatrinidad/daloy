@@ -43,7 +43,10 @@ export const api = {
   // Each answers { user: { id, email } }; me fails with status 401 when
   // nobody is logged in
   me: () => request('GET', '/me'),
-  register: (email, password) => request('POST', '/register', { email, password }),
+  // name: optional, shown to others instead of the email
+  register: (email, password, name = '') => request('POST', '/register', { email, password, name }),
+  // Changes the logged-in user's name; answers { user }
+  updateMe: (name) => request('PATCH', '/me', { name }),
   // remember: false ends the login when the browser closes
   login: (email, password, remember = true) => request('POST', '/login', { email, password, remember }),
   logout: () => request('POST', '/logout'),
@@ -63,4 +66,16 @@ export const api = {
   deleteCard: (id) => request('DELETE', `/cards/${at(id)}`),
 
   importProjects: (projects) => request('POST', '/import', { projects }),
+
+  // Project members (owner only, except leaving). inviteMember and
+  // renameMember answer with the project, members included.
+  inviteMember: (projectId, email, name = '') => request('POST', `/projects/${at(projectId)}/members`, { email, name }),
+  // Only for someone who hasn't joined yet
+  renameMember: (projectId, memberId, name) => request('PATCH', `/projects/${at(projectId)}/members/${at(memberId)}`, { name }),
+  resendInvite: (projectId, memberId) => request('POST', `/projects/${at(projectId)}/members/${at(memberId)}/resend`),
+  removeMember: (projectId, memberId) => request('DELETE', `/projects/${at(projectId)}/members/${at(memberId)}`),
+  // token comes from the emailed invite link. checkInvite needs no login and
+  // answers { email, projectName, invitedBy }; acceptInvite answers { projectId }
+  checkInvite: (token) => request('POST', '/invites/check', { token }),
+  acceptInvite: (token) => request('POST', '/invites/accept', { token }),
 }

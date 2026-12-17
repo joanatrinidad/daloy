@@ -81,8 +81,8 @@ describe('useAuth', () => {
     api.me.mockRejectedValue(notLoggedIn())
     api.register.mockResolvedValue({ user: JOANA })
     const auth = await setup()
-    await act(() => auth().register('joana@example.com', 'correct horse'))
-    expect(api.register).toHaveBeenCalledWith('joana@example.com', 'correct horse')
+    await act(() => auth().register('joana@example.com', 'correct horse', 'Joana'))
+    expect(api.register).toHaveBeenCalledWith('joana@example.com', 'correct horse', 'Joana')
     expect(auth()).toMatchObject({ status: 'signedIn', user: JOANA })
   })
 

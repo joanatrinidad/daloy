@@ -1,13 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { api } from './api'
 import { useAuth } from './auth'
 import Board from './Board'
 import LoginScreen from './LoginScreen'
-import { IssueModal, ProjectModal } from './Modals'
+import { AccountModal, IssueModal, MembersModal, ProjectModal } from './Modals'
 import ProjectIcon from './ProjectIcons'
 import ResetPasswordScreen from './ResetPasswordScreen'
 import Scenery from './Scenery'
-import { useProjects } from './store'
-import { CopyLocalBoard, LoadingScreen, OfflineScreen, SaveError } from './SyncNotices'
+import { isOwner, useProjects } from './store'
+import { CopyLocalBoard, LoadingScreen, Notice, OfflineScreen, SaveError } from './SyncNotices'
 import { DECOR, useTheme } from './theme'
 import {
   Avatar,
@@ -15,13 +16,22 @@ import {
   DueChip,
   Label,
   MoonIcon,
+  PeopleIcon,
   PriorityIcon,
   SearchIcon,
   SunIcon,
   TypeIcon,
+  nameFor,
+  personName,
   priorityLabel,
   statusLabel,
 } from './ui'
+
+// What to call the person who owns a project
+const ownerName = (project) => {
+  const owner = project.members?.find((m) => m.role === 'owner')
+  return owner ? personName(owner) : ''
+}
 
 function Sidebar({ projects, activeId, dispatch, onNewProject, open }) {
   return (
@@ -39,7 +49,7 @@ function Sidebar({ projects, activeId, dispatch, onNewProject, open }) {
               className={`project-link${p.id === activeId ? ' active' : ''}`}
               aria-current={p.id === activeId ? 'page' : undefined}
               onClick={() => dispatch({ type: 'SELECT_PROJECT', id: p.id })}
-              title={p.name}
+              title={isOwner(p) ? p.name : `${p.name} (ibinahagi ni ${ownerName(p)})`}
             >
               <span className="project-emoji">
                 <ProjectIcon icon={p.icon} size={22} />
@@ -126,8 +136,10 @@ function ListView({ project, matches, onOpen, decor }) {
               </td>
               <td>
                 <span className="inline">
-                  <Avatar name={c.assignee} />{' '}
-                  <span className="assignee-name">{c.assignee || <span className="muted">Walang nakatalaga</span>}</span>
+                  <Avatar name={nameFor(project.members, c.assignee)} />{' '}
+                  <span className="assignee-name">
+                    {nameFor(project.members, c.assignee) || <span className="muted">Walang nakatalaga</span>}
+                  </span>
                 </span>
               </td>
             </tr>
@@ -172,10 +184,39 @@ function LogoutIcon() {
   )
 }
 
-// Everything a logged-in user sees
-function Workspace({ user, theme, toggleTheme, onLogout, onSessionEnded }) {
+// Everything a logged-in user sees.
+// inviteToken: from an invite link (#invite=...) opened before or after
+// logging in; the project is joined once the board has loaded.
+// onInviteHandled: called when it has been used, so it is used only once.
+// onUpdateName(name): saves the user's new name; rejects with the reason.
+function Workspace({
+  user,
+  theme,
+  toggleTheme,
+  onLogout,
+  onSessionEnded,
+  onUpdateName,
+  inviteToken = null,
+  onInviteHandled = () => {},
+}) {
   const [state, dispatch, sync] = useProjects({ onSessionEnded })
   const [logoutError, setLogoutError] = useState(null)
+  const [inviteError, setInviteError] = useState(null)
+  const [notice, setNotice] = useState(null)
+
+  // Join the project of an invite link. The ref keeps React's development
+  // double run of effects from using the link twice.
+  const usedInvite = useRef(null)
+  const acceptInvite = sync.members.accept
+  useEffect(() => {
+    if (!inviteToken || sync.status !== 'ready' || usedInvite.current === inviteToken) return
+    usedInvite.current = inviteToken
+    onInviteHandled()
+    acceptInvite(inviteToken).then(
+      () => setNotice('Sumali ka na sa proyekto. Nandito na ito sa iyong mga proyekto.'),
+      (err) => setInviteError(`Hindi nakasali sa proyekto: ${err.message}`),
+    )
+  }, [inviteToken, sync.status, acceptInvite, onInviteHandled])
   const decor = DECOR[theme]
   const [view, setView] = useState('board')
   const [query, setQuery] = useState('')
@@ -201,14 +242,29 @@ function Workspace({ user, theme, toggleTheme, onLogout, onSessionEnded }) {
     return [...new Set(Object.values(project.cards).map((c) => c.assignee).filter(Boolean))].sort()
   }, [project])
 
-  // Everyone assigned anywhere, so people carry over between projects
-  const allPeople = useMemo(
-    () =>
-      [
-        ...new Set(state.projects.flatMap((p) => Object.values(p.cards).map((c) => c.assignee)).filter(Boolean)),
-      ].sort((a, b) => a.localeCompare(b)),
-    [state.projects],
-  )
+  // Who cards in the open project can be assigned to, and how to invite
+  // someone new (owner only)
+  const members = project?.members ?? []
+  const owner = isOwner(project)
+  const invite = owner ? (email, name) => sync.members.invite(project.id, email, name) : undefined
+
+  // Saves the user's name, then loads the board again so it shows everywhere
+  const renameMe = async (name) => {
+    await onUpdateName(name)
+    await sync.refresh()
+  }
+
+  const memberActions = project && {
+    invite: (email, name) => sync.members.invite(project.id, email, name),
+    rename: (memberId, name) => sync.members.rename(project.id, memberId, name),
+    renameMe,
+    resend: (memberId) => sync.members.resend(project.id, memberId),
+    remove: (memberId) => sync.members.remove(project.id, memberId),
+    leave: async (memberId) => {
+      await sync.members.leave(project.id, memberId)
+      setModal(null)
+    },
+  }
 
   const q = query.trim().toLowerCase()
   const filtered = Boolean(q) || people.length > 0
@@ -293,9 +349,14 @@ function Workspace({ user, theme, toggleTheme, onLogout, onSessionEnded }) {
         </button>
         <ThemeToggle theme={theme} onToggle={toggleTheme} />
         <div className="account">
-          <span className="account-email" title={user.email}>
-            {user.email}
-          </span>
+          <button
+            className="account-email"
+            title={`${user.email}: palitan ang iyong pangalan`}
+            aria-label={`Iyong account (${user.email})`}
+            onClick={() => setModal({ kind: 'account' })}
+          >
+            {user.name || user.email}
+          </button>
           <button className="icon-btn" aria-label={`Mag-log out (${user.email})`} title="Mag-log out" onClick={logout}>
             <LogoutIcon />
           </button>
@@ -339,7 +400,10 @@ function Workspace({ user, theme, toggleTheme, onLogout, onSessionEnded }) {
                   <ProjectIcon icon={project.icon} />
                 </span>
                 <div className="project-title">
-                  <p className="crumbs">Mga Proyekto / {project.key}</p>
+                  <p className="crumbs">
+                    Mga Proyekto / {project.key}
+                    {!owner && ` · ibinahagi ni ${ownerName(project)}`}
+                  </p>
                   <h1>{project.name}</h1>
                 </div>
               </div>
@@ -387,10 +451,10 @@ function Workspace({ user, theme, toggleTheme, onLogout, onSessionEnded }) {
                         key={a}
                         className="person"
                         aria-pressed={people.includes(a)}
-                        title={a}
+                        title={nameFor(members, a)}
                         onClick={() => togglePerson(a)}
                       >
-                        <Avatar name={a} size={30} active={people.includes(a)} />
+                        <Avatar name={nameFor(members, a)} size={30} active={people.includes(a)} />
                       </button>
                     ))}
                     <button
@@ -409,13 +473,23 @@ function Workspace({ user, theme, toggleTheme, onLogout, onSessionEnded }) {
                   </button>
                 )}
                 <button
-                  className="icon-btn settings-btn"
-                  aria-label="Mga setting ng proyekto"
-                  title="Mga setting ng proyekto"
-                  onClick={() => setModal({ kind: 'project', editing: true })}
+                  className="btn ghost small members-btn"
+                  aria-label={`Mga miyembro (${members.length})`}
+                  title="Mga miyembro"
+                  onClick={() => setModal({ kind: 'members' })}
                 >
-                  ⋯
+                  <PeopleIcon /> <span aria-hidden="true">{members.length}</span>
                 </button>
+                {owner && (
+                  <button
+                    className="icon-btn settings-btn"
+                    aria-label="Mga setting ng proyekto"
+                    title="Mga setting ng proyekto"
+                    onClick={() => setModal({ kind: 'project', editing: true })}
+                  >
+                    ⋯
+                  </button>
+                )}
               </div>
             </div>
 
@@ -428,7 +502,8 @@ function Workspace({ user, theme, toggleTheme, onLogout, onSessionEnded }) {
                 filtered={filtered}
                 dispatch={dispatch}
                 decor={decor}
-                people={allPeople}
+                people={members}
+                onInvite={invite}
                 onOpen={(id) => setModal({ kind: 'issue', cardId: id })}
               />
             ) : (
@@ -440,6 +515,14 @@ function Workspace({ user, theme, toggleTheme, onLogout, onSessionEnded }) {
 
       {sync.error && <SaveError message={sync.error} onDismiss={sync.clearError} />}
       {logoutError && <SaveError message={logoutError} onDismiss={() => setLogoutError(null)} />}
+      {inviteError && <SaveError message={inviteError} onDismiss={() => setInviteError(null)} />}
+      {notice && !inviteError && <Notice message={notice} onDismiss={() => setNotice(null)} />}
+
+      {modal?.kind === 'members' && project && (
+        <MembersModal project={project} me={user.email} actions={memberActions} onClose={() => setModal(null)} />
+      )}
+
+      {modal?.kind === 'account' && <AccountModal user={user} onSave={renameMe} onClose={() => setModal(null)} />}
 
       {modal?.kind === 'issue' && project && (
         <IssueModal
@@ -447,7 +530,9 @@ function Workspace({ user, theme, toggleTheme, onLogout, onSessionEnded }) {
           project={project}
           card={modal.cardId ? project.cards[modal.cardId] : null}
           status={modal.cardId ? statusOf(modal.cardId) : modal.status}
-          assignees={allPeople}
+          people={members}
+          canInvite={owner}
+          onInvite={invite}
           onClose={() => setModal(null)}
           onSave={({ status, ...fields }) => {
             if (modal.cardId) dispatch({ type: 'UPDATE_CARD', id: modal.cardId, patch: { ...fields, status } })
@@ -464,11 +549,12 @@ function Workspace({ user, theme, toggleTheme, onLogout, onSessionEnded }) {
       {modal?.kind === 'project' && (
         <ProjectModal
           project={modal.editing ? project : null}
-          takenKeys={state.projects.map((p) => p.key)}
+          // Keys only need to differ from the user's own projects' keys
+          takenKeys={state.projects.filter(isOwner).map((p) => p.key)}
           onClose={() => setModal(null)}
           onSave={(fields) => {
             if (modal.editing) dispatch({ type: 'UPDATE_PROJECT', id: project.id, patch: fields })
-            else selectProject({ type: 'CREATE_PROJECT', project: fields })
+            else selectProject({ type: 'CREATE_PROJECT', project: { ...fields, ownerEmail: user.email, ownerName: user.name } })
             setModal(null)
           }}
           onDelete={() => {
@@ -481,26 +567,38 @@ function Workspace({ user, theme, toggleTheme, onLogout, onSessionEnded }) {
   )
 }
 
-// The token of a "forgot password" link (http://localhost:5173/#reset=...),
-// or null. After the #, so the browser never sends it to any server.
-function readResetToken() {
-  return /^#reset=([\w-]+)$/.exec(window.location.hash)?.[1] ?? null
+// The token of an emailed link, or null: a "forgot password" link
+// (http://localhost:5173/#reset=...) or a project invite (#invite=...).
+// After the #, so the browser never sends it to any server.
+function readLinkToken(kind) {
+  const [, found, token] = /^#(reset|invite)=([\w-]+)$/.exec(window.location.hash) ?? []
+  return found === kind ? token : null
 }
 
 // Shows the board to a logged-in user, and the login screen to everyone else.
-// Opened from a reset link, it first asks for the new password.
+// Opened from a reset link, it first asks for the new password. Opened from
+// an invite link, it joins the project once logged in.
 export default function App() {
   const [theme, toggleTheme] = useTheme()
   const auth = useAuth()
-  const [resetToken, setResetToken] = useState(readResetToken)
+  const [resetToken, setResetToken] = useState(() => readLinkToken('reset'))
+  const [inviteToken, setInviteToken] = useState(() => readLinkToken('invite'))
+  // What the invite link is for ({ email, projectName, invitedBy }), shown on
+  // the login screen, or { problem } when the link no longer works
+  const [invite, setInvite] = useState(null)
   const [loginMode, setLoginMode] = useState('login')
 
   // A link pasted into a tab that already shows Daloy only changes the part
   // after the #, which doesn't reload the page: notice it anyway
   useEffect(() => {
     const onHashChange = () => {
-      const token = readResetToken()
-      if (token) setResetToken(token)
+      const reset = readLinkToken('reset')
+      const invited = readLinkToken('invite')
+      if (reset) setResetToken(reset)
+      if (invited) {
+        setInvite(null)
+        setInviteToken(invited)
+      }
     }
     window.addEventListener('hashchange', onHashChange)
     return () => window.removeEventListener('hashchange', onHashChange)
@@ -509,8 +607,32 @@ export default function App() {
   // Takes the token out of the address bar, so it isn't kept in the browser
   // history or copied along with the address
   useEffect(() => {
-    if (resetToken) window.history.replaceState(null, '', window.location.pathname + window.location.search)
-  }, [resetToken])
+    if (resetToken || inviteToken) window.history.replaceState(null, '', window.location.pathname + window.location.search)
+  }, [resetToken, inviteToken])
+
+  // Not logged in yet: find out who the invite is for, to say so on the
+  // login screen
+  const signedOut = auth.status === 'signedOut'
+  useEffect(() => {
+    if (!inviteToken || !signedOut) return
+    let current = true
+    api.checkInvite(inviteToken).then(
+      (info) => current && setInvite(info),
+      (err) => {
+        if (!current) return
+        setInvite({ problem: err.message })
+        setInviteToken(null)
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [inviteToken, signedOut])
+
+  const inviteHandled = useCallback(() => {
+    setInviteToken(null)
+    setInvite(null)
+  }, [])
 
   const resetPassword = async (password) => {
     await auth.resetPassword(resetToken, password)
@@ -533,6 +655,9 @@ export default function App() {
         toggleTheme={toggleTheme}
         onLogout={auth.logout}
         onSessionEnded={auth.sessionEnded}
+        onUpdateName={auth.updateName}
+        inviteToken={inviteToken}
+        onInviteHandled={inviteHandled}
       />
     )
   }
@@ -554,7 +679,10 @@ export default function App() {
           <ResetPasswordScreen onReset={resetPassword} onRequestNew={requestNewLink} />
         ) : (
           <LoginScreen
+            // Starts over with the invited email filled in once it is known
+            key={invite?.email ?? 'login'}
             notice={auth.notice}
+            invite={invite}
             initialMode={loginMode}
             onLogin={auth.login}
             onRegister={auth.register}

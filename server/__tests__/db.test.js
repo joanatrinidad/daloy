@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto'
+﻿import { randomUUID } from 'node:crypto'
 import { rmSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
@@ -36,15 +36,42 @@ describe('openDatabase', () => {
   it('sets up a new file with every table, without calling it an upgrade', () => {
     const onUpgrade = vi.fn()
     const db = open(path, { onUpgrade })
-    expect(tables(db)).toEqual(['cards', 'password_resets', 'projects', 'sessions', 'users'])
-    expect(version(db)).toBe(3)
+    expect(tables(db)).toEqual(['cards', 'password_resets', 'project_members', 'projects', 'sessions', 'users'])
+    expect(version(db)).toBe(5)
     expect(onUpgrade).not.toHaveBeenCalled()
+  })
+
+  it("adds project members to a file from before them, clearing assignees that aren't the owner's email", () => {
+    // A database file as the version without project members left it
+    const old = open(path)
+    old.exec('DROP TABLE project_members; PRAGMA user_version = 3;')
+    old.prepare("INSERT INTO users (id, email, password_hash) VALUES ('u1', 'owner@b.co', 'x')").run()
+    old.prepare("INSERT INTO projects (id, user_id, name, key, icon, position) VALUES ('p1', 'u1', 'Kept', 'K', 'palm', 0)").run()
+    const addCard = old.prepare("INSERT INTO cards (id, project_id, key, title, assignee, status, position) VALUES (?, 'p1', ?, 'T', ?, 'todo', ?)")
+    addCard.run('c1', 'K-1', 'Joana', 0)
+    addCard.run('c2', 'K-2', 'owner@b.co', 1)
+    addCard.run('c3', 'K-3', '', 2)
+    addCard.run('c4', 'K-4', 'someone@else.co', 3)
+    old.close()
+    opened = []
+
+    const onUpgrade = vi.fn()
+    const db = open(path, { onUpgrade })
+    expect(version(db)).toBe(5)
+    expect(tables(db)).toContain('project_members')
+    expect(db.prepare('SELECT id, assignee FROM cards ORDER BY id').all().map((r) => [r.id, r.assignee])).toEqual([
+      ['c1', ''],
+      ['c2', 'owner@b.co'],
+      ['c3', ''],
+      ['c4', ''],
+    ])
+    expect(onUpgrade).toHaveBeenCalledWith("Added project members. Cleared 2 assignee(s) that were not an account's email.")
   })
 
   it('adds the reset links table to a file from before it, keeping accounts and projects', () => {
     // A database file as the version without "forgot password" left it
     const old = open(path)
-    old.exec('DROP TABLE password_resets; PRAGMA user_version = 2;')
+    old.exec('DROP TABLE password_resets; DROP TABLE project_members; PRAGMA user_version = 2;')
     old.prepare("INSERT INTO users (id, email, password_hash) VALUES ('u1', 'a@b.co', 'x')").run()
     old.prepare("INSERT INTO projects (id, user_id, name, key, icon, position) VALUES ('p1', 'u1', 'Kept', 'K', 'palm', 0)").run()
     old.close()
@@ -52,7 +79,7 @@ describe('openDatabase', () => {
 
     const onUpgrade = vi.fn()
     const db = open(path, { onUpgrade })
-    expect(version(db)).toBe(3)
+    expect(version(db)).toBe(5)
     expect(tables(db)).toContain('password_resets')
     expect(db.prepare('SELECT email FROM users').all()).toEqual([{ email: 'a@b.co' }])
     expect(db.prepare('SELECT name FROM projects').all().map((r) => r.name)).toEqual(['Kept'])
@@ -74,11 +101,38 @@ describe('openDatabase', () => {
     const onUpgrade = vi.fn()
     const db = open(path, { onUpgrade })
     expect(onUpgrade).toHaveBeenCalledWith('Added accounts. Removed 2 project(s) saved before accounts existed.')
-    expect(version(db)).toBe(3)
+    expect(version(db)).toBe(5)
     expect(db.prepare('SELECT COUNT(*) AS n FROM projects').get().n).toBe(0)
     expect(db.prepare('SELECT COUNT(*) AS n FROM cards').get().n).toBe(0)
     // The new projects table has an owner column
     expect(db.prepare('PRAGMA table_info(projects)').all().map((c) => c.name)).toContain('user_id')
+  })
+
+  it('adds the name columns to a file from before names, keeping everything else', () => {
+    // A database file as the version without names left it
+    const old = open(path)
+    old.exec('ALTER TABLE users DROP COLUMN name; ALTER TABLE project_members DROP COLUMN name; PRAGMA user_version = 4;')
+    old.prepare("INSERT INTO users (id, email, password_hash) VALUES ('u1', 'a@b.co', 'x')").run()
+    old.close()
+    opened = []
+
+    const onUpgrade = vi.fn()
+    const db = open(path, { onUpgrade })
+    expect(version(db)).toBe(5)
+    expect(db.prepare('SELECT email, name FROM users').all()).toEqual([{ email: 'a@b.co', name: '' }])
+    expect(db.prepare('PRAGMA table_info(project_members)').all().map((c) => c.name)).toContain('name')
+    expect(onUpgrade).not.toHaveBeenCalled()
+  })
+
+  it('adds missing name columns even to a file that already says version 5', () => {
+    const half = open(path)
+    half.exec('ALTER TABLE users DROP COLUMN name; ALTER TABLE project_members DROP COLUMN name;')
+    half.close()
+    opened = []
+
+    const db = open(path)
+    expect(db.prepare('PRAGMA table_info(users)').all().map((c) => c.name)).toContain('name')
+    expect(db.prepare('PRAGMA table_info(project_members)').all().map((c) => c.name)).toContain('name')
   })
 
   it('leaves an up-to-date file alone when opened again', () => {

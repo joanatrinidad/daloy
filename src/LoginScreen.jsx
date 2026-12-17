@@ -20,13 +20,18 @@ const MODES = {
 }
 
 // Log in, make a new account, or ask for a "forgot password" email.
-// onLogin(email, password, remember), onRegister(email, password) and
+// onLogin(email, password, remember), onRegister(email, password, name) and
 // onForgot(email) resolve when done,
 // or throw an error whose message is shown above the button.
 // initialMode: which of the three to start in ('login', 'create', 'forgot').
-export default function LoginScreen({ notice, initialMode = 'login', onLogin, onRegister, onForgot }) {
+// invite: opened from a project invite link: { email, name, projectName,
+// invitedBy } to say who invited them (and fill in the email and name), or
+// { problem } when the link no longer works.
+export default function LoginScreen({ notice, invite = null, initialMode = 'login', onLogin, onRegister, onForgot }) {
   const [mode, setMode] = useState(initialMode)
-  const [email, setEmail] = useState('')
+  const [email, setEmail] = useState(invite?.email ?? '')
+  // New accounts only: what others see instead of the email
+  const [name, setName] = useState(invite?.name ?? '')
   const [password, setPassword] = useState('')
   // "Tandaan ako": stay logged in after the browser closes
   const [remember, setRemember] = useState(true)
@@ -48,7 +53,7 @@ export default function LoginScreen({ notice, initialMode = 'login', onLogin, on
         setSentTo(email.trim())
         setBusy(false)
       } else {
-        await (creating ? onRegister(email, password) : onLogin(email, password, remember))
+        await (creating ? onRegister(email, password, name.trim()) : onLogin(email, password, remember))
         // Logged in: this screen goes away
       }
     } catch (err) {
@@ -76,6 +81,18 @@ export default function LoginScreen({ notice, initialMode = 'login', onLogin, on
           </p>
         )}
 
+        {invite?.email && (
+          <p className="auth-notice" role="status">
+            Inimbitahan ka ni {invite.invitedBy} sa proyektong <strong>{invite.projectName}</strong>. Mag-log in o gumawa
+            ng account gamit ang <strong>{invite.email}</strong> para sumali.
+          </p>
+        )}
+        {invite?.problem && (
+          <p className="error" role="alert">
+            {invite.problem}
+          </p>
+        )}
+
         {sentTo && (
           <div className="auth-notice" role="status">
             <p>
@@ -85,6 +102,23 @@ export default function LoginScreen({ notice, initialMode = 'login', onLogin, on
               <p className="auth-hint">Hindi pa nakakapagpadala ng email ang Daloy: lalabas ang link sa terminal kung saan tumatakbo ang server.</p>
             )}
           </div>
+        )}
+
+        {creating && (
+          <label className="field">
+            <span>Pangalan</span>
+            <input
+              autoComplete="name"
+              maxLength={60}
+              placeholder="Hal. Joana Trinidad"
+              aria-describedby="name-hint"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <small id="name-hint" className="auth-hint">
+              Ito ang makikita ng iba sa mga gawain. Puwedeng palitan mamaya.
+            </small>
+          </label>
         )}
 
         <label className="field">

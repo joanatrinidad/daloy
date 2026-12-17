@@ -25,14 +25,23 @@ export const DEFAULT_DB_PATH = fileURLToPath(new URL('./daloy.db', import.meta.u
 //
 // cards: instead of the columns[].cardIds arrays the React app uses, each card
 // stores which column it is in (status) and where it sits in that column
-// (position: 0 is the top).
+// (position: 0 is the top). assignee is '' or the email of someone in the
+// project: its owner or one of its members.
 //
-// ON DELETE CASCADE: deleting a user deletes their sessions, reset links and
-// projects, and deleting a project deletes its cards.
+// project_members: people the owner invited to a project, by email. Until
+// they open the emailed link, user_id is NULL and token_hash is the hash of
+// the link's token. Opening it while logged in with that email sets user_id
+// and clears token_hash; from then on the project is theirs to work in too.
+// Someone invited can be assigned cards straight away.
+//
+// ON DELETE CASCADE: deleting a user deletes their sessions, reset links,
+// projects and memberships, and deleting a project deletes its cards and
+// members.
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS users (
     id            TEXT PRIMARY KEY,
     email         TEXT NOT NULL UNIQUE,
+    name          TEXT NOT NULL DEFAULT '',  -- what others see instead of the email; '' if not set
     password_hash TEXT NOT NULL,
     created_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
@@ -75,7 +84,19 @@ const SCHEMA = `
     position    INTEGER NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS project_members (
+    id          TEXT PRIMARY KEY,
+    project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    email       TEXT NOT NULL,
+    name        TEXT NOT NULL DEFAULT '',  -- given by the owner when inviting; '' if none
+    user_id     TEXT REFERENCES users(id) ON DELETE CASCADE,  -- NULL until the invite is accepted
+    token_hash  TEXT UNIQUE,                                   -- NULL once accepted
+    created_at  TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (project_id, email)
+  );
+
   CREATE INDEX IF NOT EXISTS projects_by_user ON projects (user_id, position);
+  CREATE INDEX IF NOT EXISTS members_by_user ON project_members (user_id);
   CREATE INDEX IF NOT EXISTS cards_by_column ON cards (project_id, status, position);
   CREATE INDEX IF NOT EXISTS sessions_by_user ON sessions (user_id);
   CREATE INDEX IF NOT EXISTS password_resets_by_user ON password_resets (user_id);
@@ -87,7 +108,16 @@ const SCHEMA = `
 //   1: projects and cards, without accounts
 //   2: accounts; every project belongs to a user
 //   3: "forgot password" links (a new table; nothing else changes)
-const VERSION = 3
+//   4: project members. A card's assignee must now be someone in the project,
+//      so typed-in names from before are cleared
+//   5: names: users.name and project_members.name (new columns, '' at first)
+const VERSION = 5
+
+// Adds a column to a table from an older file, unless it is already there
+function addColumn(db, table, column, definition) {
+  const has = db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column)
+  if (!has) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`)
+}
 
 // path can be ':memory:' for a throwaway database (used by the tests).
 // onUpgrade(message) is told about changes made to an older database.
@@ -110,9 +140,28 @@ export function openDatabase(path = DEFAULT_DB_PATH, { onUpgrade = () => {} } = 
       // CREATE TABLE IF NOT EXISTS only adds the tables a file doesn't have
       // yet, so a version 2 file keeps its accounts and projects
       db.exec(SCHEMA)
+      if (old && version >= 2 && version < 4) {
+        // Assignees used to be any typed-in name. Now they are a project
+        // member's email, and the only person in a project so far is its
+        // owner, so every other assignee is cleared, as decided.
+        const { changes } = db
+          .prepare(
+            `UPDATE cards SET assignee = '' WHERE assignee <> '' AND assignee <> (
+               SELECT users.email FROM projects JOIN users ON users.id = projects.user_id
+               WHERE projects.id = cards.project_id)`,
+          )
+          .run()
+        if (changes > 0) onUpgrade(`Added project members. Cleared ${changes} assignee(s) that were not an account's email.`)
+      }
       db.exec(`PRAGMA user_version = ${VERSION}`)
     })
   }
+  // CREATE TABLE IF NOT EXISTS leaves tables a file already has as they are,
+  // so columns added since are added here. Checked on every open, not only
+  // when the version goes up: cheap, and it also mends a file whose version
+  // was raised without them (e.g. a server restarted halfway through an edit).
+  addColumn(db, 'users', 'name', "TEXT NOT NULL DEFAULT ''")
+  addColumn(db, 'project_members', 'name', "TEXT NOT NULL DEFAULT ''")
   return db
 }
 

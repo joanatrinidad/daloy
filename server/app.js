@@ -12,7 +12,9 @@
 //   204 No Content        done, nothing to send back (after a delete)
 //   400 Bad Request       the data sent is wrong (or a used-up reset link); "error" says why
 //   401 Unauthorized      not logged in, or wrong email or password
-//   404 Not Found         no project/card with that id (for you)
+//   403 Forbidden         you can open the project, but only its owner may do this
+//                         (or: the invite is for another email)
+//   404 Not Found         no project/card/member with that id (for you)
 //   409 Conflict          clashes with what's already saved (e.g. key taken)
 //   429 Too Many Requests too many attempts; wait a bit
 
@@ -29,6 +31,7 @@ import {
   finishPasswordReset,
   readCookie,
   requireUser,
+  setUserName,
   startPasswordReset,
   startSession,
   userForSession,
@@ -46,13 +49,18 @@ import {
 } from './board.js'
 import { HttpError } from './errors.js'
 import { consoleMailer } from './mailer.js'
+import { acceptInvite, findInvite, inviteMember, removeMember, renameInvite, resendInvite } from './members.js'
 import {
+  INVITE_LINK_FAILED,
   RESET_LINK_FAILED,
   parseCardPatch,
   parseColumns,
   parseCredentials,
   parseEmail,
   parseImport,
+  parseInvite,
+  parseInviteToken,
+  parseName,
   parseNewCard,
   parseNewProject,
   parsePasswordReset,
@@ -79,11 +87,22 @@ export function createApp(db, { mailer = consoleMailer, appUrl = 'http://localho
   const loginLimit = createLimiter({ max: 10, windowMs: 15 * 60 * 1000, message: 'Masyadong maraming maling password.' })
   const signupLimit = createLimiter({ max: 10, windowMs: 60 * 60 * 1000, message: 'Masyadong maraming bagong account.' })
   const resetLimit = createLimiter({ max: 5, windowMs: 60 * 60 * 1000, message: 'Masyadong maraming hiningi na reset email.' })
+  // Per user: 30 invite emails (new or sent again) an hour, so Daloy can't be
+  // used to flood someone's inbox
+  const inviteLimit = createLimiter({ max: 30, windowMs: 60 * 60 * 1000, message: 'Masyadong maraming imbitasyon.' })
 
   // Logs the browser in: saves a session and hands over its cookie.
   // remember: false ends it when the browser closes (see auth.js).
   function logIn(res, user, { remember = true } = {}) {
     res.cookie(SESSION_COOKIE, startSession(db, user.id, { remember }), cookieOptions({ remember }))
+  }
+
+  // Not waited for, like the reset email: the answer doesn't depend on it
+  function emailInvite({ token, ...mail }) {
+    const link = `${appBase}/#invite=${token}`
+    Promise.resolve()
+      .then(() => mailer.sendProjectInvite({ ...mail, link }))
+      .catch((err) => console.error('Could not send the invite email:', err))
   }
 
   // Quick check that the server is up: open http://localhost:3001/api/health
@@ -93,7 +112,7 @@ export function createApp(db, { mailer = consoleMailer, appUrl = 'http://localho
 
   // ----- accounts -----
 
-  // Make an account and log in: body { email, password }
+  // Make an account and log in: body { email, password, name? }
   app.post('/api/register', async (req, res) => {
     signupLimit.check(req.ip)
     const credentials = parseCredentials(req.body, { newAccount: true })
@@ -156,15 +175,40 @@ export function createApp(db, { mailer = consoleMailer, appUrl = 'http://localho
     res.json({ user })
   })
 
-  // Who is logged in: { user: { id, email } }, or 401
+  // Who is logged in: { user: { id, email, name } }, or 401
   app.get('/api/me', (req, res) => {
     const user = userForSession(db, readCookie(req, SESSION_COOKIE))
     if (!user) throw new HttpError(401, 'Mag-log in muna')
     res.json({ user })
   })
 
+  // What an emailed invite link is for: body { token }. Needs no login, so the
+  // login screen can say "X invited you to Y; log in as Z".
+  // { email, projectName, invitedBy }, or 400 when the link no longer works.
+  app.post('/api/invites/check', (req, res) => {
+    const invite = findInvite(db, parseInviteToken(req.body).token)
+    if (!invite) throw new HttpError(400, INVITE_LINK_FAILED)
+    res.json(invite)
+  })
+
   // Everything below needs a logged-in user, available as req.user
   const auth = requireUser(db)
+
+  // Change the name others see: body { name } ('' to show the email again).
+  // { user }
+  app.patch('/api/me', auth, (req, res) => {
+    res.json({ user: setUserName(db, req.user.id, parseName(req.body).name) })
+  })
+
+  // ----- invites -----
+
+  // Join the project an invite link is for: body { token }. Must be logged in
+  // with the invited email (403 if not). { projectId }
+  app.post('/api/invites/accept', auth, (req, res) => {
+    const joined = acceptInvite(db, req.user, parseInviteToken(req.body).token)
+    if (!joined) throw new HttpError(400, INVITE_LINK_FAILED)
+    res.json(joined)
+  })
 
   // ----- projects -----
 
@@ -197,6 +241,45 @@ export function createApp(db, { mailer = consoleMailer, appUrl = 'http://localho
     const project = saveColumns(db, req.user.id, req.params.id, parseColumns(req.body))
     if (!project) throw notFound('proyekto')
     res.json(project)
+  })
+
+  // ----- members -----
+
+  // Invite someone: body { email, name? }. Owner only. Emails them a link and
+  // answers 201 with the project, whose members now include them ('pending').
+  app.post('/api/projects/:id/members', auth, (req, res) => {
+    const { email, name } = parseInvite(req.body)
+    inviteLimit.check(req.user.id)
+    const invited = inviteMember(db, req.user.id, req.params.id, email, name)
+    if (!invited) throw notFound('proyekto')
+    inviteLimit.hit(req.user.id)
+    emailInvite(invited.mail)
+    res.status(201).json(invited.project)
+  })
+
+  // Email a pending invite again, with a new link. Owner only.
+  app.post('/api/projects/:id/members/:memberId/resend', auth, (req, res) => {
+    inviteLimit.check(req.user.id)
+    const mail = resendInvite(db, req.user.id, req.params.id, req.params.memberId)
+    if (!mail) throw notFound('miyembro')
+    inviteLimit.hit(req.user.id)
+    emailInvite(mail)
+    res.status(204).end()
+  })
+
+  // Rename someone who hasn't joined yet: body { name }. Owner only.
+  // Answers with the project.
+  app.patch('/api/projects/:id/members/:memberId', auth, (req, res) => {
+    const project = renameInvite(db, req.user.id, req.params.id, req.params.memberId, parseName(req.body).name)
+    if (!project) throw notFound('miyembro')
+    res.json(project)
+  })
+
+  // Remove a member (owner), or leave the project (the member themself).
+  // Their cards there become unassigned.
+  app.delete('/api/projects/:id/members/:memberId', auth, (req, res) => {
+    if (!removeMember(db, req.user.id, req.params.id, req.params.memberId)) throw notFound('miyembro')
+    res.status(204).end()
   })
 
   // ----- cards -----

@@ -9,3 +9,7 @@ export const STATUSES = [
 ]
 export const TYPES = ['task', 'story', 'bug']
 export const PRIORITIES = ['highest', 'high', 'medium', 'low', 'lowest']
+
+// Good enough to catch typos like "joana@" or "joana gmail.com"; whether the
+// address really exists only the emailed link can tell
+export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/

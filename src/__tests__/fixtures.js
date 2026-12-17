@@ -7,8 +7,23 @@ const COLUMNS = [
   ['done', 'Done'],
 ]
 
+export const OWNER_EMAIL = 'joana@example.com'
+
+const owner = (email, name) => ({ id: null, email, name, role: 'owner', status: 'joined' })
+
 // cards: { [status]: [{ id, title, ...fields }] }
-export function makeProject({ id, name, key, icon = 'palm', cards = {} }) {
+// members: everyone invited, after the owner. role: what the logged-in user is.
+export function makeProject({
+  id,
+  name,
+  key,
+  icon = 'palm',
+  cards = {},
+  role = 'owner',
+  members = [],
+  ownerEmail = OWNER_EMAIL,
+  ownerName = 'Joana Trinidad',
+}) {
   let n = 0
   const all = {}
   const columns = COLUMNS.map(([status, title]) => ({
@@ -29,7 +44,7 @@ export function makeProject({ id, name, key, icon = 'palm', cards = {} }) {
       return c.id
     }),
   }))
-  return { id, name, key, icon, nextNum: n + 1, columns, cards: all }
+  return { id, name, key, icon, nextNum: n + 1, role, members: [owner(ownerEmail, ownerName), ...members], columns, cards: all }
 }
 
 export const midnight = () =>
@@ -37,9 +52,14 @@ export const midnight = () =>
     id: 'p-mid',
     name: 'Midnight Plans',
     key: 'MID',
+    members: [
+      { id: 'm-mika', email: 'mika@example.com', name: 'Mika Santos', role: 'member', status: 'joined' },
+      // No name yet: shown as "lea"
+      { id: 'm-lea', email: 'lea@example.com', name: '', role: 'member', status: 'pending' },
+    ],
     cards: {
       todo: [
-        { id: 'c1', title: 'Design the onboarding screens', assignee: 'Joana' },
+        { id: 'c1', title: 'Design the onboarding screens', assignee: OWNER_EMAIL },
         { id: 'c2', title: 'Write release notes' },
       ],
       doing: [{ id: 'c3', title: 'Set up the CI pipeline' }],

@@ -13,6 +13,7 @@ import {
   finishPasswordReset,
   hashPassword,
   readCookie,
+  setUserName,
   startPasswordReset,
   startSession,
   userForSession,
@@ -62,8 +63,15 @@ describe('users and sessions', () => {
 
   it('makes a user and logs them in by email and password', async () => {
     const user = await createUser(db, { email: 'joana@example.com', password: 'correct horse' })
-    expect(user).toEqual({ id: expect.any(String), email: 'joana@example.com' })
+    expect(user).toEqual({ id: expect.any(String), email: 'joana@example.com', name: '' })
     expect(await findUserByLogin(db, { email: 'joana@example.com', password: 'correct horse' })).toEqual(user)
+  })
+
+  it('keeps the name given at sign-up, and changes it later', async () => {
+    const user = await createUser(db, { email: 'ana@example.com', password: 'correct horse', name: 'Ana Cruz' })
+    expect(user.name).toBe('Ana Cruz')
+    expect(setUserName(db, user.id, 'Ana')).toEqual({ ...user, name: 'Ana' })
+    expect((await findUserByLogin(db, { email: 'ana@example.com', password: 'correct horse' })).name).toBe('Ana')
   })
 
   it('finds nobody for a wrong password or an unknown email', async () => {

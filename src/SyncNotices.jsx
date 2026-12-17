@@ -38,6 +38,18 @@ export function SaveError({ message, onDismiss }) {
   )
 }
 
+// Good news, like joining a project: stays until dismissed
+export function Notice({ message, onDismiss }) {
+  return (
+    <div className="sync-toast info" role="status">
+      <span>{message}</span>
+      <button className="icon-btn" aria-label="Isara" title="Isara" onClick={onDismiss}>
+        ✕
+      </button>
+    </div>
+  )
+}
+
 export function CopyLocalBoard({ board, onCopy, onSkip }) {
   const projects = board.projects.length
   const cards = board.projects.reduce((n, p) => n + Object.keys(p.cards ?? {}).length, 0)

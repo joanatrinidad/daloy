@@ -20,6 +20,11 @@ vi.mock('../api', async (importOriginal) => {
       updateCard: fn(),
       deleteCard: fn(),
       importProjects: fn(),
+      inviteMember: fn(),
+      renameMember: fn(),
+      resendInvite: fn(),
+      removeMember: fn(),
+      acceptInvite: fn(),
     },
   }
 })
@@ -94,12 +99,12 @@ describe('saving changes', () => {
     api.createCard.mockReturnValue(created.promise)
     const { dispatch, active } = await setup()
 
-    dispatch({ type: 'ADD_CARD', columnId: 'doing', fields: { title: 'New one', assignee: 'Mika' } })
+    dispatch({ type: 'ADD_CARD', columnId: 'doing', fields: { title: 'New one', assignee: 'mika@example.com' } })
     const id = active().columns[1].cardIds.at(-1)
     expect(id).toMatch(UUID)
     expect(active().cards[id]).toMatchObject({ title: 'New one', key: 'MID-4' })
     await settle()
-    expect(api.createCard).toHaveBeenCalledWith('p-mid', { title: 'New one', assignee: 'Mika', id, status: 'doing' })
+    expect(api.createCard).toHaveBeenCalledWith('p-mid', { title: 'New one', assignee: 'mika@example.com', id, status: 'doing' })
 
     await act(async () => created.resolve({ ...active().cards[id], key: 'MID-5', status: 'doing' }))
     expect(active().cards[id].key).toBe('MID-5')
@@ -381,5 +386,98 @@ describe('reducer', () => {
     const state = base()
     const next = reducer(state, { type: 'UPDATE_CARD', id: 'nope', patch: { title: 'X' } })
     expect(next.projects[0]).toBe(state.projects[0])
+  })
+
+  it('CREATE_PROJECT makes the user its owner and only member', () => {
+    const next = reducer(base(), { type: 'CREATE_PROJECT', project: { id: 'p-new', name: 'G', key: 'G', icon: 'palm', ownerEmail: 'joana@example.com' } })
+    expect(next.projects.at(-1)).toMatchObject({
+      role: 'owner',
+      members: [{ id: null, email: 'joana@example.com', role: 'owner', status: 'joined' }],
+    })
+  })
+
+  it("MEMBER_REMOVED drops the member and unassigns their cards in that project only", () => {
+    const state = base()
+    state.projects[0].cards.c2.assignee = 'mika@example.com'
+    const next = reducer(state, { type: 'MEMBER_REMOVED', projectId: 'p-mid', memberId: 'm-mika' })
+    expect(next.projects[0].members.map((m) => m.email)).toEqual(['joana@example.com', 'lea@example.com'])
+    expect(next.projects[0].cards.c2.assignee).toBe('')
+    expect(next.projects[0].cards.c1.assignee).toBe('joana@example.com')
+    expect(next.projects[1]).toBe(state.projects[1])
+  })
+
+  it('LEFT_PROJECT removes the project and opens another', () => {
+    expect(reducer(base(), { type: 'LEFT_PROJECT', projectId: 'p-mid' })).toMatchObject({ activeId: 'p-cc', projects: [{ id: 'p-cc' }] })
+  })
+})
+
+describe('project members', () => {
+  it('invites, then shows the members the server sent back', async () => {
+    const after = midnight()
+    after.members.push({ id: 'm-new', email: 'new@example.com', role: 'member', status: 'pending' })
+    api.inviteMember.mockResolvedValue(after)
+    const { sync, active } = await setup()
+    await act(() => sync().members.invite('p-mid', 'new@example.com', 'Ana'))
+    expect(api.inviteMember).toHaveBeenCalledWith('p-mid', 'new@example.com', 'Ana')
+    expect(active().members.map((m) => m.email)).toContain('new@example.com')
+  })
+
+  it("throws the server's reason, without a save error or a reload", async () => {
+    api.inviteMember.mockRejectedValue(new ApiError(409, 'Naimbitahan na si lea@example.com'))
+    const { sync } = await setup()
+    await act(() => expect(sync().members.invite('p-mid', 'lea@example.com')).rejects.toThrow('Naimbitahan na'))
+    expect(sync().error).toBeNull()
+    expect(api.listProjects).toHaveBeenCalledOnce()
+  })
+
+  it('waits for changes already being saved before inviting', async () => {
+    const saving = deferred()
+    api.updateCard.mockReturnValue(saving.promise)
+    api.inviteMember.mockResolvedValue(midnight())
+    const { dispatch, sync } = await setup()
+    dispatch({ type: 'UPDATE_CARD', id: 'c1', patch: { title: 'X' } })
+    let invited
+    act(() => {
+      invited = sync().members.invite('p-mid', 'new@example.com')
+    })
+    await settle()
+    expect(api.inviteMember).not.toHaveBeenCalled()
+    await act(async () => saving.resolve({}))
+    await act(() => invited)
+    expect(api.inviteMember).toHaveBeenCalledOnce()
+  })
+
+  it('renames someone who has not joined, and reloads the board on refresh', async () => {
+    const after = midnight()
+    after.members[2].name = 'Lea Reyes'
+    api.renameMember.mockResolvedValue(after)
+    const { sync, active } = await setup()
+    await act(() => sync().members.rename('p-mid', 'm-lea', 'Lea Reyes'))
+    expect(api.renameMember).toHaveBeenCalledWith('p-mid', 'm-lea', 'Lea Reyes')
+    expect(active().members[2].name).toBe('Lea Reyes')
+
+    api.listProjects.mockResolvedValue([candy()])
+    await act(() => sync().refresh())
+    expect(active().id).toBe('p-cc')
+  })
+
+  it('removes someone, and leaves a project', async () => {
+    const { sync, state } = await setup()
+    await act(() => sync().members.remove('p-mid', 'm-lea'))
+    expect(api.removeMember).toHaveBeenCalledWith('p-mid', 'm-lea')
+    expect(state().projects[0].members.map((m) => m.email)).not.toContain('lea@example.com')
+
+    await act(() => sync().members.leave('p-cc', 'm-me'))
+    expect(state().projects.map((p) => p.id)).toEqual(['p-mid'])
+  })
+
+  it('accepts an invite, then loads the board again with the joined project open', async () => {
+    const shared = { ...candy(), id: 'p-shared', role: 'member' }
+    api.acceptInvite.mockResolvedValue({ projectId: 'p-shared' })
+    const { sync, state } = await setup()
+    api.listProjects.mockResolvedValue([midnight(), candy(), shared])
+    await act(() => sync().members.accept('t'.repeat(43)))
+    expect(api.acceptInvite).toHaveBeenCalledWith('t'.repeat(43))
+    expect(state().activeId).toBe('p-shared')
   })
 })

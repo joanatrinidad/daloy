@@ -61,22 +61,29 @@ const getDummyHash = async () => (dummyHash ??= await hashPassword('not a real p
 
 // ----- users ----------------------------------------------------------------
 
-const publicUser = (row) => ({ id: row.id, email: row.email })
+// What the browser gets to know about a user. name is '' until they set one.
+const publicUser = (row) => ({ id: row.id, email: row.email, name: row.name })
 
-export async function createUser(db, { email, password }) {
+export async function createUser(db, { email, password, name = '' }) {
   if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) {
     throw new HttpError(409, 'May account na ang email na ito. Mag-log in na lang?')
   }
   const passwordHash = await hashPassword(password)
   const id = randomUUID()
   try {
-    db.prepare('INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)').run(id, email, passwordHash)
+    db.prepare('INSERT INTO users (id, email, name, password_hash) VALUES (?, ?, ?, ?)').run(id, email, name, passwordHash)
   } catch (err) {
     // Someone signed up with the same email while the password was hashing
     if (/UNIQUE/.test(err.message)) throw new HttpError(409, 'May account na ang email na ito. Mag-log in na lang?')
     throw err
   }
-  return { id, email }
+  return { id, email, name }
+}
+
+// Changes the name others see. Returns the updated user.
+export function setUserName(db, userId, name) {
+  db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, userId)
+  return publicUser(db.prepare('SELECT id, email, name FROM users WHERE id = ?').get(userId))
 }
 
 // The user, or null if the email or password is wrong
@@ -92,9 +99,9 @@ export async function findUserByLogin(db, { email, password }) {
 // ----- sessions -------------------------------------------------------------
 
 // 32 random bytes: far too many to guess. Only the hash of a token is stored
-// (see db.js).
-const newToken = () => randomBytes(32).toString('base64url')
-const hashToken = (token) => createHash('sha256').update(token).digest('base64url')
+// (see db.js). Also used for project invite links (members.js).
+export const newToken = () => randomBytes(32).toString('base64url')
+export const hashToken = (token) => createHash('sha256').update(token).digest('base64url')
 
 // Returns the token to put in the cookie. remember: false for a short session
 // (see SHORT_SESSION_DAYS).
@@ -113,7 +120,7 @@ export function userForSession(db, token, now = Date.now()) {
   if (!token) return null
   const row = db
     .prepare(
-      `SELECT users.id, users.email FROM sessions JOIN users ON users.id = sessions.user_id
+      `SELECT users.id, users.email, users.name FROM sessions JOIN users ON users.id = sessions.user_id
        WHERE sessions.token_hash = ? AND sessions.expires_at > ?`,
     )
     .get(hashToken(token), now)
@@ -139,7 +146,7 @@ export function deleteExpiredSessions(db, now = Date.now()) {
 // { user, token } for the link, or null when no account uses this email
 export function startPasswordReset(db, email, now = Date.now()) {
   db.prepare('DELETE FROM password_resets WHERE expires_at <= ?').run(now)
-  const row = db.prepare('SELECT id, email FROM users WHERE email = ?').get(email)
+  const row = db.prepare('SELECT id, email, name FROM users WHERE email = ?').get(email)
   if (!row) return null
   const token = newToken()
   transaction(db, () => {
@@ -169,7 +176,7 @@ export async function finishPasswordReset(db, { token, password }, now = Date.no
     db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, reset.user_id)
     db.prepare('DELETE FROM password_resets WHERE user_id = ?').run(reset.user_id)
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(reset.user_id)
-    return publicUser(db.prepare('SELECT id, email FROM users WHERE id = ?').get(reset.user_id))
+    return publicUser(db.prepare('SELECT id, email, name FROM users WHERE id = ?').get(reset.user_id))
   })
 }
 

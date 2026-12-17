@@ -4,8 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "concurrently --kill-others-on-fail --names api,web --prefix-colors blue,magenta \"npm:server\" \"npm:web\"",
+    "dev": "concurrently --kill-others-on-fail --names api,web --prefix-colors blue,magenta \"npm:server\" \"npm:web:after-api\"",
     "web": "vite",
+    "web:after-api": "node scripts/wait-for-api.js && vite",
     "server": "node --disable-warning=ExperimentalWarning --watch server/index.js",
     "build": "vite build",
     "preview": "vite preview",
