@@ -49,6 +49,16 @@ export function SearchIcon({ size = 15 }) {
   )
 }
 
+export function PeopleIcon({ size = 16 }) {
+  return (
+    <svg viewBox="0 0 20 20" width={size} height={size} aria-hidden="true">
+      <circle cx="7.5" cy="7" r="2.8" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M2.5 16c.5-2.8 2.5-4.3 5-4.3s4.5 1.5 5 4.3" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      <path d="M13 4.6a2.6 2.6 0 0 1 0 5M14.6 11.9c1.6.5 2.6 1.8 2.9 4.1" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 function hash(str) {
   let h = 0
   for (const ch of str) h = (h * 31 + ch.codePointAt(0)) | 0
@@ -57,14 +67,45 @@ function hash(str) {
 
 const pastelFor = (str) => PASTELS[hash(str) % PASTELS.length]
 
+// "Joana Trinidad" -> "JT"; for an email, the part before the @:
+// "joana.trinidad@mail.com" -> "JT", "mika@mail.com" -> "M"
 const initials = (name) =>
   name
     .trim()
-    .split(/\s+/)
+    .split('@')[0]
+    .split(/[\s._-]+/)
+    .filter(Boolean)
     .map((w) => w[0])
     .slice(0, 2)
     .join('')
     .toUpperCase()
+
+// A note to show after a project member's name, or ''
+export const memberNote = (m) => (m.role === 'owner' ? 'may-ari' : m.status === 'pending' ? 'hindi pa sumasali' : '')
+
+// The part of an email before the @: "joanatrinidad2001@gmail.com" -> "joanatrinidad2001"
+const emailUser = (email) => email.split('@')[0]
+
+// What to call a project member: their name, or the start of their email
+// when they have none
+export const personName = (member) => member.name || emailUser(member.email)
+
+// What to call whoever a card is assigned to (an email), or '' for nobody.
+// members: the project's members. Someone no longer in the project is shown
+// by the start of their email.
+export function nameFor(members, email) {
+  if (!email) return ''
+  const member = members.find((m) => m.email === email)
+  return member ? personName(member) : emailUser(email)
+}
+
+// personName, plus the email when someone else in the list has the same
+// name, so the two can be told apart
+export function personLabel(member, members) {
+  const name = personName(member)
+  const shared = members.some((m) => m !== member && personName(m) === name)
+  return shared ? `${name} (${member.email})` : name
+}
 
 export function Avatar({ name, size = 24, active = false }) {
   if (!name) {

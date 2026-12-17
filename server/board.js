@@ -2,13 +2,25 @@
 // The routes in app.js check the request, then call one of these functions.
 //
 // Every function takes the id of the logged-in user (userId) and only ever
-// sees that user's projects and cards. Someone else's project id is treated
-// exactly like one that doesn't exist, so nobody can even tell it's there.
+// sees the projects that user may open: their own, and the ones they joined
+// through an invite (see members.js). Any other project id is treated exactly
+// like one that doesn't exist, so nobody can even tell it's there.
+//
+// Who may do what:
+//   owner   everything
+//   member  add, change, move and delete cards. Renaming or deleting the
+//           project, and choosing its members, is left to the owner (403).
 //
 // Projects are sent to the browser in the same shape the React app uses:
 //   { id, name, key, icon, nextNum,
+//     role: 'owner' | 'member',   (what the logged-in user is)
+//     members: [{ id, email, name, role: 'owner' | 'member', status: 'joined' | 'pending' }, ...],
 //     columns: [{ id: 'todo', title: 'To Do', cardIds: [...] }, ...],
 //     cards: { [cardId]: { id, key, title, ... } } }
+// members starts with the owner (whose id is null), then everyone invited.
+// Cards can be assigned to any of them, including people who haven't
+// accepted their invite yet ('pending'). A card's assignee is their email,
+// which never changes; name ('' if none) is what the app shows.
 
 import { randomUUID } from 'node:crypto'
 import { STATUSES } from '../src/constants.js'
@@ -32,14 +44,27 @@ function toCard(row) {
   }
 }
 
-// cardRows must already be sorted by position
-function toProject(row, cardRows) {
+// row comes from PROJECT_SELECT. cardRows must already be sorted by position,
+// memberRows in the order they were invited.
+function toProject(row, cardRows, memberRows, userId) {
   return {
     id: row.id,
     name: row.name,
     key: row.key,
     icon: row.icon,
     nextNum: row.next_num,
+    role: row.user_id === userId ? 'owner' : 'member',
+    members: [
+      { id: null, email: row.owner_email, name: row.owner_name, role: 'owner', status: 'joined' },
+      ...memberRows.map((m) => ({
+        id: m.id,
+        email: m.email,
+        // The name they gave their account, else the one they were invited with
+        name: m.account_name || m.name,
+        role: 'member',
+        status: m.user_id ? 'joined' : 'pending',
+      })),
+    ],
     columns: STATUSES.map((s) => ({
       ...s,
       cardIds: cardRows.filter((c) => c.status === s.id).map((c) => c.id),
@@ -77,8 +102,41 @@ function endOfColumn(db, projectId, status) {
     .get(projectId, status).pos
 }
 
-const ownsProject = (db, userId, id) =>
-  Boolean(db.prepare('SELECT 1 FROM projects WHERE id = ? AND user_id = ?').get(id, userId))
+// --- who may open a project ------------------------------------------------
+
+// SQL that is true when the user may open the row of `projects`: they own it
+// or joined it. Needs the user id twice.
+const CAN_OPEN = '(projects.user_id = ? OR projects.id IN (SELECT project_id FROM project_members WHERE user_id = ?))'
+
+export const OWNER_ONLY = 'Ang may-ari lang ng proyekto ang makakagawa nito'
+
+// 'owner', 'member', or null when the user can't open the project (or there
+// is no such project)
+export function roleIn(db, userId, projectId) {
+  const row = db.prepare(`SELECT user_id FROM projects WHERE id = ? AND ${CAN_OPEN}`).get(projectId, userId, userId)
+  if (!row) return null
+  return row.user_id === userId ? 'owner' : 'member'
+}
+
+// For what only the owner may do: true for the owner, false when the user
+// can't open the project, and a 403 for a member, who can see it's there
+export function checkOwner(db, userId, projectId) {
+  const role = roleIn(db, userId, projectId)
+  if (role === 'member') throw new HttpError(403, OWNER_ONLY)
+  return role === 'owner'
+}
+
+// A card can only go to someone in its project: the owner or anyone invited
+function checkAssignee(db, projectId, email) {
+  if (!email) return
+  const inProject = db
+    .prepare(
+      `SELECT 1 FROM projects JOIN users ON users.id = projects.user_id WHERE projects.id = ? AND users.email = ?
+       UNION ALL SELECT 1 FROM project_members WHERE project_id = ? AND email = ?`,
+    )
+    .get(projectId, email, projectId, email)
+  if (!inProject) throw new HttpError(400, `Hindi kasali sa proyektong ito si ${email}. Imbitahan muna siya.`)
+}
 
 // Ids are random, so they only clash if the browser sends one twice
 function refuseTakenId(db, table, id) {
@@ -87,31 +145,49 @@ function refuseTakenId(db, table, id) {
   }
 }
 
-// The card, if it belongs to one of the user's projects
-const findOwnCard = (db, userId, id) =>
+// The card, if it is in a project the user may open
+const findCard = (db, userId, id) =>
   db
-    .prepare('SELECT cards.* FROM cards JOIN projects ON projects.id = cards.project_id WHERE cards.id = ? AND projects.user_id = ?')
-    .get(id, userId)
+    .prepare(`SELECT cards.* FROM cards JOIN projects ON projects.id = cards.project_id WHERE cards.id = ? AND ${CAN_OPEN}`)
+    .get(id, userId, userId)
 
 // --- projects -------------------------------------------------------------
 
-export function listProjects(db, userId) {
-  const projects = db.prepare('SELECT * FROM projects WHERE user_id = ? ORDER BY position').all(userId)
+// A project row with its owner's email and name
+const PROJECT_SELECT =
+  'SELECT projects.*, users.email AS owner_email, users.name AS owner_name FROM projects JOIN users ON users.id = projects.user_id'
+
+function withCardsAndMembers(db, userId, rows) {
+  if (rows.length === 0) return []
+  const ids = JSON.stringify(rows.map((p) => p.id))
   const cards = db
+    .prepare('SELECT * FROM cards WHERE project_id IN (SELECT value FROM json_each(?)) ORDER BY position')
+    .all(ids)
+  const members = db
     .prepare(
-      'SELECT cards.* FROM cards JOIN projects ON projects.id = cards.project_id WHERE projects.user_id = ? ORDER BY cards.position',
+      `SELECT m.*, users.name AS account_name FROM project_members m LEFT JOIN users ON users.id = m.user_id
+       WHERE m.project_id IN (SELECT value FROM json_each(?)) ORDER BY m.rowid`,
     )
-    .all(userId)
-  const byProject = Map.groupBy(cards, (c) => c.project_id)
-  return projects.map((p) => toProject(p, byProject.get(p.id) ?? []))
+    .all(ids)
+  const cardsOf = Map.groupBy(cards, (c) => c.project_id)
+  const membersOf = Map.groupBy(members, (m) => m.project_id)
+  return rows.map((p) => toProject(p, cardsOf.get(p.id) ?? [], membersOf.get(p.id) ?? [], userId))
 }
 
-// null when the user has no such project
+// The user's own projects in the order they were made, then the ones they
+// joined, in the order they joined them
+export function listProjects(db, userId) {
+  const own = db.prepare(`${PROJECT_SELECT} WHERE projects.user_id = ? ORDER BY projects.position`).all(userId)
+  const joined = db
+    .prepare(`${PROJECT_SELECT} JOIN project_members m ON m.project_id = projects.id WHERE m.user_id = ? ORDER BY m.rowid`)
+    .all(userId)
+  return withCardsAndMembers(db, userId, [...own, ...joined])
+}
+
+// null when the user can't open such a project
 export function getProject(db, userId, id) {
-  const row = db.prepare('SELECT * FROM projects WHERE id = ? AND user_id = ?').get(id, userId)
-  if (!row) return null
-  const cards = db.prepare('SELECT * FROM cards WHERE project_id = ? ORDER BY position').all(id)
-  return toProject(row, cards)
+  const row = db.prepare(`${PROJECT_SELECT} WHERE projects.id = ? AND ${CAN_OPEN}`).get(id, userId, userId)
+  return row ? withCardsAndMembers(db, userId, [row])[0] : null
 }
 
 export function createProject(db, userId, { id = randomUUID(), name, key, icon }) {
@@ -136,22 +212,25 @@ export function createProject(db, userId, { id = randomUUID(), name, key, icon }
 }
 
 // patch: { name?, icon? }. Returns the updated project, or null if not found.
+// Owner only.
 export function updateProject(db, userId, id, patch) {
-  if (!ownsProject(db, userId, id)) return null
+  if (!checkOwner(db, userId, id)) return null
   if (patch.name !== undefined) db.prepare('UPDATE projects SET name = ? WHERE id = ?').run(patch.name, id)
   if (patch.icon !== undefined) db.prepare('UPDATE projects SET icon = ? WHERE id = ?').run(patch.icon, id)
   return getProject(db, userId, id)
 }
 
-// true if a project was deleted. Its cards go with it (ON DELETE CASCADE).
+// true if a project was deleted. Its cards and members go with it (ON DELETE
+// CASCADE). Owner only.
 export function deleteProject(db, userId, id) {
-  return db.prepare('DELETE FROM projects WHERE id = ? AND user_id = ?').run(id, userId).changes > 0
+  if (!checkOwner(db, userId, id)) return false
+  return db.prepare('DELETE FROM projects WHERE id = ?').run(id).changes > 0
 }
 
 // --- cards ----------------------------------------------------------------
 
 export function getCard(db, userId, id) {
-  const row = findOwnCard(db, userId, id)
+  const row = findCard(db, userId, id)
   return row ? toCardWithStatus(row) : null
 }
 
@@ -161,10 +240,11 @@ export function getCard(db, userId, id) {
 export function createCard(db, userId, projectId, { id = randomUUID(), status = 'todo', ...fields }) {
   return transaction(db, () => {
     const project = db
-      .prepare('SELECT key, next_num FROM projects WHERE id = ? AND user_id = ?')
-      .get(projectId, userId)
+      .prepare(`SELECT key, next_num FROM projects WHERE id = ? AND ${CAN_OPEN}`)
+      .get(projectId, userId, userId)
     if (!project) return null
     refuseTakenId(db, 'cards', id)
+    checkAssignee(db, projectId, fields.assignee)
 
     db.prepare(INSERT_CARD).run({
       ...CARD_DEFAULTS,
@@ -184,8 +264,9 @@ export function createCard(db, userId, projectId, { id = randomUUID(), status = 
 // another column. Returns the updated card, or null if not found.
 export function updateCard(db, userId, id, patch) {
   return transaction(db, () => {
-    const current = findOwnCard(db, userId, id)
+    const current = findCard(db, userId, id)
     if (!current) return null
+    checkAssignee(db, current.project_id, patch.assignee)
 
     const row = toRow(patch)
     if (row.status === current.status) delete row.status
@@ -205,8 +286,8 @@ export function updateCard(db, userId, id, patch) {
 export function deleteCard(db, userId, id) {
   return (
     db
-      .prepare('DELETE FROM cards WHERE id = ? AND project_id IN (SELECT id FROM projects WHERE user_id = ?)')
-      .run(id, userId).changes > 0
+      .prepare(`DELETE FROM cards WHERE id = ? AND project_id IN (SELECT id FROM projects WHERE ${CAN_OPEN})`)
+      .run(id, userId, userId).changes > 0
   )
 }
 
@@ -216,9 +297,14 @@ export function deleteCard(db, userId, id) {
 //
 // Everything gets new ids: the same browser board could be copied into two
 // accounts, and ids must be unique across everyone.
+//
+// Projects the user joined are someone else's, so they are kept. A browser
+// board's assignees are typed-in names; the copied projects have nobody in
+// them but the user, so only cards assigned to the user's own email keep it.
 export function replaceAllProjects(db, userId, projects) {
   return transaction(db, () => {
-    db.prepare('DELETE FROM projects WHERE user_id = ?').run(userId) // their cards go too
+    const { email } = db.prepare('SELECT email FROM users WHERE id = ?').get(userId)
+    db.prepare('DELETE FROM projects WHERE user_id = ?').run(userId) // their cards and members go too
     const addProject = db.prepare(
       'INSERT INTO projects (id, user_id, name, key, icon, next_num, position) VALUES (?, ?, ?, ?, ?, ?, ?)',
     )
@@ -233,6 +319,7 @@ export function replaceAllProjects(db, userId, projects) {
         addCard.run({
           ...CARD_DEFAULTS,
           ...toRow(card),
+          assignee: card.assignee?.trim().toLowerCase() === email ? email : '',
           id: randomUUID(),
           project_id: projectId,
           key: card.key,
@@ -249,7 +336,7 @@ export function replaceAllProjects(db, userId, projects) {
 // project exactly once. Returns the project, or null if not found.
 export function saveColumns(db, userId, projectId, columns) {
   return transaction(db, () => {
-    if (!ownsProject(db, userId, projectId)) return null
+    if (!roleIn(db, userId, projectId)) return null
 
     const actual = db.prepare('SELECT id FROM cards WHERE project_id = ?').all(projectId).map((r) => r.id)
     const sent = columns.flatMap((c) => c.cardIds)

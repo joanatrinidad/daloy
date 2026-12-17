@@ -35,6 +35,11 @@ function expectConflict(fn) {
   expect(err.status).toBe(409)
 }
 
+function expectBadRequest(fn, message) {
+  expect(fn).toThrow(HttpError)
+  expect(fn).toThrow(message)
+}
+
 beforeEach(() => {
   db = openDatabase(':memory:')
   const addUser = db.prepare("INSERT INTO users (id, email, password_hash) VALUES (?, ?, 'x')")
@@ -44,8 +49,9 @@ beforeEach(() => {
 })
 
 describe('projects', () => {
-  it('starts a new project with four empty columns', () => {
-    expect(project).toMatchObject({ name: 'Midnight Plans', key: 'MID', icon: 'kubo', nextNum: 1, cards: {} })
+  it('starts a new project with four empty columns, and its owner as the only member', () => {
+    expect(project).toMatchObject({ name: 'Midnight Plans', key: 'MID', icon: 'kubo', nextNum: 1, cards: {}, role: 'owner' })
+    expect(project.members).toEqual([{ id: null, email: 'me@example.com', name: '', role: 'owner', status: 'joined' }])
     expect(project.columns.map((c) => [c.id, c.cardIds.length])).toEqual([
       ['todo', 0],
       ['doing', 0],
@@ -115,10 +121,10 @@ describe('createCard', () => {
 
 describe('updateCard', () => {
   it('changes only the fields given', () => {
-    const a = createCard(db, ME, project.id, { title: 'A', assignee: 'Joana', labels: ['x'] })
+    const a = createCard(db, ME, project.id, { title: 'A', assignee: 'me@example.com', labels: ['x'] })
     expect(updateCard(db, ME, a.id, { priority: 'high' })).toMatchObject({
       title: 'A',
-      assignee: 'Joana',
+      assignee: 'me@example.com',
       labels: ['x'],
       priority: 'high',
       status: 'todo',
@@ -139,6 +145,15 @@ describe('updateCard', () => {
     createCard(db, ME, project.id, { title: 'B' })
     updateCard(db, ME, a.id, { status: 'todo', title: 'A2' })
     expect(keysIn(getProject(db, ME, project.id), 'todo')).toEqual(['MID-1', 'MID-2'])
+  })
+
+  it('only assigns cards to someone in the project', () => {
+    const a = createCard(db, ME, project.id, { title: 'A' })
+    expectBadRequest(() => updateCard(db, ME, a.id, { assignee: 'other@example.com' }), 'Hindi kasali sa proyektong ito si other@example.com')
+    expectBadRequest(() => createCard(db, ME, project.id, { title: 'B', assignee: 'other@example.com' }), 'Hindi kasali')
+    expect(getCard(db, ME, a.id).assignee).toBe('')
+    expect(getProject(db, ME, project.id).nextNum).toBe(2)
+    expect(updateCard(db, ME, a.id, { assignee: '' }).assignee).toBe('')
   })
 
   it('returns the card unchanged for an empty patch, and null for a missing card', () => {
@@ -286,6 +301,28 @@ describe('replaceAllProjects', () => {
 
     // New cards carry on from nextNum
     expect(createCard(db, ME, first.id, { title: 'New' }).key).toBe('FIR-7')
+  })
+
+  it("keeps only assignees that are the user's own email, since nobody else is in the copied projects", () => {
+    const [copied] = replaceAllProjects(db, ME, [
+      {
+        id: 'ignored',
+        name: 'Names',
+        key: 'NAM',
+        icon: 'palm',
+        nextNum: 4,
+        cards: [
+          card('NAM-1', 'todo', { assignee: 'Joana' }),
+          card('NAM-2', 'todo', { assignee: ' Me@Example.com ' }),
+          card('NAM-3', 'todo', { assignee: 'other@example.com' }),
+        ],
+      },
+    ])
+    expect(Object.values(copied.cards).map((c) => [c.key, c.assignee])).toEqual([
+      ['NAM-1', ''],
+      ['NAM-2', 'me@example.com'],
+      ['NAM-3', ''],
+    ])
   })
 
   it('gives everything new ids, so the same board can be copied into two accounts', () => {

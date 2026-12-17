@@ -1,7 +1,19 @@
 import { useEffect, useId, useState } from 'react'
+import { EMAIL_PATTERN } from './constants'
 import ProjectIcon, { PROJECT_ICONS, iconLabel } from './ProjectIcons'
 import { PRIORITIES, STATUSES, TYPES, deriveKey } from './store'
-import { PriorityIcon, TypeIcon, priorityLabel, statusLabel, typeLabel } from './ui'
+import {
+  Avatar,
+  PriorityIcon,
+  TypeIcon,
+  memberNote,
+  nameFor,
+  personLabel,
+  personName,
+  priorityLabel,
+  statusLabel,
+  typeLabel,
+} from './ui'
 
 function Modal({ title, onClose, children, wide = false }) {
   const titleId = useId()
@@ -26,8 +38,109 @@ function Modal({ title, onClose, children, wide = false }) {
   )
 }
 
-export function IssueModal({ project, card, status, assignees, onSave, onDelete, onClose }) {
+// Name and email boxes and an "Imbitahan" button. Not a <form> of its own,
+// so it can sit inside another form.
+// onInvite(email, name) returns a promise that rejects with the server's
+// reason; onInvited(email) runs once it worked. onCancel: shows a cancel button.
+export function InviteField({ label = 'Mag-imbita ng tao', onInvite, onInvited, onCancel, autoFocus = false }) {
+  const titleId = useId()
+  const hintId = useId()
+  const [name, setName] = useState('')
+  const [email, setEmail] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+
+  const send = async () => {
+    const value = email.trim().toLowerCase()
+    if (!value || busy) return
+    if (!EMAIL_PATTERN.test(value)) return setError('Maglagay ng email na tulad ng pangalan@example.com')
+    setBusy(true)
+    setError(null)
+    try {
+      await onInvite(value, name.trim())
+      setName('')
+      setEmail('')
+      setBusy(false)
+      onInvited?.(value)
+    } catch (err) {
+      setError(err.message)
+      setBusy(false)
+    }
+  }
+
+  const keys = (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      send()
+    }
+    if (e.key === 'Escape' && onCancel) {
+      // Only closes this box, not the whole modal
+      e.stopPropagation()
+      onCancel()
+    }
+  }
+  const typed = (setter) => (e) => {
+    setter(e.target.value)
+    setError(null)
+  }
+
+  return (
+    <div className="field invite-field" role="group" aria-labelledby={titleId}>
+      <span id={titleId}>{label}</span>
+      <div className="invite-row">
+        <input
+          className="invite-name"
+          autoFocus={autoFocus}
+          maxLength={60}
+          placeholder="Pangalan (hindi kailangan)"
+          aria-label="Pangalan ng iimbitahan"
+          value={name}
+          onChange={typed(setName)}
+          onKeyDown={keys}
+        />
+        <input
+          className="invite-email"
+          type="email"
+          placeholder="pangalan@example.com"
+          aria-label="Email ng iimbitahan"
+          aria-describedby={hintId}
+          aria-invalid={Boolean(error)}
+          value={email}
+          onChange={typed(setEmail)}
+          onKeyDown={keys}
+        />
+        <button type="button" className="btn primary small" disabled={busy || !email.trim()} onClick={send}>
+          {busy ? 'Sandali…' : 'Imbitahan'}
+        </button>
+        {onCancel && (
+          <button type="button" className="btn ghost small" onClick={onCancel}>
+            Kanselahin
+          </button>
+        )}
+      </div>
+      {error && (
+        <small className="error" role="alert">
+          {error}
+        </small>
+      )}
+      <small id={hintId} className="muted">
+        Ang pangalan ang makikita sa mga gawain. Padadalhan siya ng link para sumali, at puwede na siyang italaga kahit
+        hindi pa siya sumasali.
+        {import.meta.env.DEV && ' (Habang dine-develop: lalabas ang link sa terminal ng server.)'}
+      </small>
+    </div>
+  )
+}
+
+// The assignee <select>'s option for inviting someone. Has no @, so it can
+// never be someone's email.
+const INVITE_OPTION = '+invite'
+
+// people: the project's members (see server/board.js). canInvite: whether
+// the user owns the project; onInvite(email) is then called to invite.
+export function IssueModal({ project, card, status, people, canInvite = false, onInvite, onSave, onDelete, onClose }) {
   const editing = Boolean(card)
+  const [inviting, setInviting] = useState(false)
   const [form, setForm] = useState(() => ({
     title: card?.title ?? '',
     description: card?.description ?? '',
@@ -49,9 +162,16 @@ export function IssueModal({ project, card, status, assignees, onSave, onDelete,
       ...form,
       title,
       description: form.description.trim(),
-      assignee: form.assignee.trim(),
       labels: [...new Set(form.labels.split(',').map((l) => l.trim().toLowerCase()).filter(Boolean))],
     })
+  }
+
+  // Someone who was taken out of the project after the card was assigned
+  const assigneeGone = Boolean(form.assignee) && !people.some((p) => p.email === form.assignee)
+
+  const pickAssignee = (e) => {
+    if (e.target.value === INVITE_OPTION) setInviting(true)
+    else setForm((f) => ({ ...f, assignee: e.target.value }))
   }
 
   return (
@@ -116,12 +236,17 @@ export function IssueModal({ project, card, status, assignees, onSave, onDelete,
         <div className="grid-3">
           <label className="field">
             <span>Nakatalaga</span>
-            <input value={form.assignee} onChange={set('assignee')} placeholder="Walang nakatalaga" list="assignee-options" />
-            <datalist id="assignee-options">
-              {assignees.map((a) => (
-                <option key={a} value={a} />
+            <select value={form.assignee} onChange={pickAssignee}>
+              <option value="">Walang nakatalaga</option>
+              {people.map((p) => (
+                <option key={p.email} value={p.email}>
+                  {personLabel(p, people)}
+                  {memberNote(p) && ` (${memberNote(p)})`}
+                </option>
               ))}
-            </datalist>
+              {assigneeGone && <option value={form.assignee}>{nameFor(people, form.assignee)} (wala na sa proyekto)</option>}
+              {canInvite && <option value={INVITE_OPTION}>＋ Mag-imbita gamit ang email…</option>}
+            </select>
           </label>
           <label className="field">
             <span>Takdang petsa</span>
@@ -132,6 +257,19 @@ export function IssueModal({ project, card, status, assignees, onSave, onDelete,
             <input value={form.labels} onChange={set('labels')} placeholder="disenyo, frontend" />
           </label>
         </div>
+
+        {inviting && (
+          <InviteField
+            autoFocus
+            label="Imbitahan at italaga sa gawaing ito"
+            onInvite={onInvite}
+            onInvited={(email) => {
+              setForm((f) => ({ ...f, assignee: email }))
+              setInviting(false)
+            }}
+            onCancel={() => setInviting(false)}
+          />
+        )}
 
         <label className="field">
           <span>Paglalarawan</span>
@@ -241,6 +379,272 @@ export function ProjectModal({ project, takenKeys, onSave, onDelete, onClose }) 
           </button>
         </div>
       </form>
+    </Modal>
+  )
+}
+
+// The logged-in user's own account: the name everyone sees instead of their
+// email. onSave(name) returns a promise that rejects with the server's reason.
+export function AccountModal({ user, onSave, onClose }) {
+  const [name, setName] = useState(user.name)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+
+  const submit = async (e) => {
+    e.preventDefault()
+    setBusy(true)
+    setError(null)
+    try {
+      await onSave(name.trim())
+      onClose()
+    } catch (err) {
+      setError(err.message)
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal title="Iyong account" onClose={onClose}>
+      <form className="form" onSubmit={submit}>
+        <label className="field">
+          <span>Pangalan</span>
+          <input autoFocus maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="Hal. Joana Trinidad" />
+          <small className="muted">Ito ang makikita ng iba sa mga gawain, sa halip na ang iyong email.</small>
+        </label>
+        <label className="field">
+          <span>Email</span>
+          <input value={user.email} disabled />
+        </label>
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="modal-foot">
+          <span className="spacer" />
+          <button type="button" className="btn ghost" onClick={onClose}>
+            Kanselahin
+          </button>
+          <button type="submit" className="btn primary" disabled={busy}>
+            {busy ? 'Sandali…' : 'I-save'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+// A button that asks first: the first click arms it, the second runs
+// action(), which returns a promise. Errors go to onError.
+function ConfirmButton({ label, confirmLabel, action, onError, className = '' }) {
+  const [armed, setArmed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const run = async () => {
+    if (!armed) return setArmed(true)
+    setBusy(true)
+    try {
+      await action()
+    } catch (err) {
+      onError(err.message)
+      setBusy(false)
+      setArmed(false)
+    }
+  }
+  return (
+    <button
+      type="button"
+      className={`btn small ${armed ? 'danger' : `ghost danger-text ${className}`}`}
+      disabled={busy}
+      onClick={run}
+      onBlur={() => !busy && setArmed(false)}
+    >
+      {busy ? 'Sandali…' : armed ? confirmLabel : label}
+    </button>
+  )
+}
+
+// A name box with save and cancel, in place of a name. onSave(name) returns
+// a promise; errors go to onError.
+function NameEditor({ initial, label, onSave, onDone, onError }) {
+  const [name, setName] = useState(initial)
+  const [busy, setBusy] = useState(false)
+  const save = async () => {
+    setBusy(true)
+    try {
+      await onSave(name.trim())
+      onDone()
+    } catch (err) {
+      onError(err.message)
+      setBusy(false)
+    }
+  }
+  return (
+    <span className="name-editor">
+      <input
+        autoFocus
+        maxLength={60}
+        aria-label={label}
+        placeholder="Pangalan"
+        value={name}
+        onChange={(e) => setName(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            save()
+          }
+          if (e.key === 'Escape') {
+            e.stopPropagation()
+            onDone()
+          }
+        }}
+      />
+      <button type="button" className="btn primary small" disabled={busy} onClick={save}>
+        {busy ? 'Sandali…' : 'I-save'}
+      </button>
+      <button type="button" className="btn ghost small" onClick={onDone}>
+        Kanselahin
+      </button>
+    </span>
+  )
+}
+
+// One person's row in MembersModal: their name, with their email below
+function MemberRow({ member, me, canManage, actions, onError }) {
+  const [resent, setResent] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [renaming, setRenaming] = useState(false)
+  const isMe = member.email === me
+  const note = memberNote(member)
+  // The owner names people who haven't joined; once in, people name themselves
+  const canRename = (canManage && member.status === 'pending') || isMe
+
+  const resend = async () => {
+    setBusy(true)
+    try {
+      await actions.resend(member.id)
+      setResent(true)
+    } catch (err) {
+      onError(err.message)
+    }
+    setBusy(false)
+  }
+
+  const rename = (name) => (isMe ? actions.renameMe(name) : actions.rename(member.id, name))
+
+  return (
+    <li className="member-row">
+      <Avatar name={personName(member)} size={30} />
+      {renaming ? (
+        <span className="member-name">
+          <NameEditor
+            initial={member.name}
+            label={`Pangalan ni ${member.email}`}
+            onSave={rename}
+            onDone={() => setRenaming(false)}
+            onError={onError}
+          />
+          <span className="member-sub">{member.email}</span>
+        </span>
+      ) : (
+        <span className="member-name">
+          <span className="member-display">
+            {member.name || <span className="muted">Walang pangalan</span>}
+            {isMe && <span className="muted"> (ikaw)</span>}
+            {canRename && (
+              <button
+                type="button"
+                className="link-btn member-rename"
+                aria-label={isMe ? 'Palitan ang iyong pangalan' : `Palitan ang pangalan ni ${member.email}`}
+                onClick={() => setRenaming(true)}
+              >
+                Palitan
+              </button>
+            )}
+          </span>
+          <span className="member-sub" title={member.email}>
+            {member.email}
+            {note && <span className={`member-note${member.status === 'pending' ? ' pending' : ''}`}> · {note}</span>}
+          </span>
+        </span>
+      )}
+      {member.role === 'member' && !renaming && (
+        <span className="member-actions">
+          {canManage && member.status === 'pending' && (
+            <button type="button" className="btn ghost small" disabled={busy || resent} onClick={resend}>
+              {resent ? 'Naipadala' : busy ? 'Sandali…' : 'Ipadala muli'}
+            </button>
+          )}
+          {canManage && !isMe && (
+            <ConfirmButton
+              label={member.status === 'pending' ? 'Bawiin' : 'Alisin'}
+              confirmLabel={member.status === 'pending' ? 'Oo, bawiin' : 'Oo, alisin'}
+              action={() => actions.remove(member.id)}
+              onError={onError}
+            />
+          )}
+          {isMe && <ConfirmButton label="Umalis" confirmLabel="Oo, umalis sa proyekto" action={() => actions.leave(member.id)} onError={onError} />}
+        </span>
+      )}
+    </li>
+  )
+}
+
+// Who is in a project. The owner invites people, names people who haven't
+// joined, sends invites again and removes people; a member can leave.
+// Everyone can change their own name here.
+// me: the logged-in user's email. actions: { invite(email, name),
+// rename(memberId, name), renameMe(name), resend(memberId),
+// remove(memberId), leave(memberId) }, each returning a promise that rejects
+// with the server's reason.
+export function MembersModal({ project, me, actions, onClose }) {
+  const [error, setError] = useState(null)
+  const canManage = project.role === 'owner'
+  const owner = project.members.find((m) => m.role === 'owner')
+
+  return (
+    <Modal
+      onClose={onClose}
+      title={
+        <span className="title-with-icon">
+          Mga miyembro ng <ProjectIcon icon={project.icon} size={22} /> {project.name}
+        </span>
+      }
+    >
+      <div className="form">
+        {canManage ? (
+          <InviteField onInvite={actions.invite} autoFocus />
+        ) : (
+          <p className="muted members-intro">
+            Si {owner ? personName(owner) : 'ang may-ari'} lang, ang may-ari, ang makakapag-imbita o makakapag-alis ng miyembro.
+          </p>
+        )}
+
+        <ul className="member-list" aria-label="Mga miyembro">
+          {project.members.map((m) => (
+            <MemberRow
+              key={m.id ?? 'owner'}
+              member={m}
+              me={me}
+              canManage={canManage}
+              actions={actions}
+              onError={setError}
+            />
+          ))}
+        </ul>
+
+        {error && (
+          <p className="error" role="alert">
+            {error}
+          </p>
+        )}
+
+        <div className="modal-foot">
+          <span className="spacer" />
+          <button type="button" className="btn ghost" onClick={onClose}>
+            Isara
+          </button>
+        </div>
+      </div>
     </Modal>
   )
 }

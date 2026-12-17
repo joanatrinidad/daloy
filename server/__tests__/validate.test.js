@@ -6,6 +6,9 @@ import {
   parseCredentials,
   parseEmail,
   parseImport,
+  parseInvite,
+  parseInviteToken,
+  parseName,
   parseNewCard,
   parseNewProject,
   parsePasswordReset,
@@ -113,6 +116,15 @@ describe('parseCardPatch', () => {
 
   it('rejects text fields that are not strings', () => {
     expect400(() => parseCardPatch({ assignee: 5 }), 'assignee must be text')
+  })
+
+  it('takes an assignee as an email, cleaned up like account emails', () => {
+    expect(parseCardPatch({ assignee: ' Mika@Example.COM ' })).toEqual({ assignee: 'mika@example.com' })
+    expect(parseCardPatch({ assignee: '   ' })).toEqual({ assignee: '' })
+  })
+
+  it.each(['Joana', 'joana@', 'two words@x.co'])('rejects the assignee %j, which is not an email', (assignee) => {
+    expect400(() => parseCardPatch({ assignee }), 'pangalan@example.com')
   })
 
   describe('dueDate', () => {
@@ -304,6 +316,12 @@ describe('parseCredentials', () => {
     expect400(() => parseCredentials({ email: 'a@b.co', password: 'short' }, { newAccount: true }), 'hindi bababa sa 8 character')
     expect(parseCredentials({ email: 'a@b.co', password: '12345678' }, { newAccount: true }).password).toBe('12345678')
   })
+
+  it('takes an optional name for a new account only', () => {
+    expect(parseCredentials({ email: 'a@b.co', password: '12345678', name: ' Ana ' }, { newAccount: true }).name).toBe('Ana')
+    expect(parseCredentials({ email: 'a@b.co', password: '12345678' }, { newAccount: true }).name).toBe('')
+    expect(parseCredentials({ email: 'a@b.co', password: 'x', name: 'Ana' })).not.toHaveProperty('name')
+  })
 })
 
 describe('parseEmail', () => {
@@ -341,4 +359,47 @@ describe('parsePasswordReset', () => {
     expect400(() => parsePasswordReset({ token: TOKEN, password: 'short' }), 'hindi bababa sa 8 character')
     expect400(() => parsePasswordReset({ token: TOKEN, password: 'x'.repeat(201) }), 'Hanggang 200 character')
   })
+})
+
+describe('parseInvite', () => {
+  it('trims and lowercases the email', () => {
+    expect(parseInvite({ email: ' Mika@Example.COM ' })).toEqual({ email: 'mika@example.com', name: '' })
+  })
+
+  it('takes an optional name, with spaces tidied', () => {
+    expect(parseInvite({ email: 'mika@example.com', name: '  Mika   Santos ' })).toEqual({ email: 'mika@example.com', name: 'Mika Santos' })
+    expect400(() => parseInvite({ email: 'mika@example.com', name: 'x'.repeat(61) }), 'Hanggang 60 character')
+    expect400(() => parseInvite({ email: 'mika@example.com', name: 5 }), 'Dapat text')
+  })
+})
+
+describe('parseName', () => {
+  it('needs a name, which may be empty', () => {
+    expect(parseName({ name: ' Joana ' })).toEqual({ name: 'Joana' })
+    expect(parseName({ name: '' })).toEqual({ name: '' })
+    expect400(() => parseName({}), 'name is required')
+  })
+
+  it.each([
+    [{}, 'Ilagay ang email ng iimbitahan'],
+    [{ email: 'mika' }, 'pangalan@example.com'],
+    [null, 'JSON object'],
+  ])('rejects %j', (body, message) => {
+    expect400(() => parseInvite(body), message)
+  })
+})
+
+describe('parseInviteToken', () => {
+  const TOKEN = 'b'.repeat(40) + '-_2'
+
+  it('keeps the token', () => {
+    expect(parseInviteToken({ token: TOKEN, extra: 1 })).toEqual({ token: TOKEN })
+  })
+
+  it.each([[{}], [{ token: 42 }], [{ token: 'short' }], [{ token: `${TOKEN.slice(1)}!` }]])(
+    'calls a token that could not be real an invite that no longer works: %j',
+    (body) => {
+      expect400(() => parseInviteToken(body), 'Hindi na gumagana ang imbitasyong ito')
+    },
+  )
 })

@@ -19,7 +19,7 @@ import {
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import QuickAdd from './QuickAdd'
-import { Avatar, DueChip, Label, PriorityIcon, TypeIcon, statusLabel } from './ui'
+import { Avatar, DueChip, Label, PriorityIcon, TypeIcon, nameFor, statusLabel } from './ui'
 
 // Phones show one column at a time with status tabs above it; a card dropped on a tab moves there
 const TAB = 'tab:'
@@ -94,7 +94,8 @@ function DeleteButton({ card, onDelete }) {
   )
 }
 
-function CardView({ card, className = '', onDelete, ...rest }) {
+// assigneeName: what to call the card's assignee ('' for nobody)
+function CardView({ card, assigneeName = '', className = '', onDelete, ...rest }) {
   return (
     <li className={`card ${className}`} {...rest}>
       <p className="card-title">{card.title}</p>
@@ -113,7 +114,7 @@ function CardView({ card, className = '', onDelete, ...rest }) {
         <span className="spacer" />
         <span className="card-meta">
           <PriorityIcon priority={card.priority} />
-          <Avatar name={card.assignee} />
+          <Avatar name={assigneeName} />
         </span>
         {onDelete && <DeleteButton card={card} onDelete={onDelete} />}
       </div>
@@ -121,13 +122,14 @@ function CardView({ card, className = '', onDelete, ...rest }) {
   )
 }
 
-function SortableCard({ card, onOpen, onDelete }) {
+function SortableCard({ card, assigneeName, onOpen, onDelete }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: card.id,
   })
   return (
     <CardView
       card={card}
+      assigneeName={assigneeName}
       onDelete={onDelete}
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
@@ -148,7 +150,7 @@ function SortableCard({ card, onOpen, onDelete }) {
   )
 }
 
-function Column({ column, cards, total, filtered, dispatch, onOpen, decor, people, shown }) {
+function Column({ column, cards, total, filtered, dispatch, onOpen, decor, people, onInvite, shown }) {
   const { setNodeRef, isOver } = useDroppable({ id: column.id })
   return (
     <section
@@ -168,6 +170,7 @@ function Column({ column, cards, total, filtered, dispatch, onOpen, decor, peopl
             <SortableCard
               key={card.id}
               card={card}
+              assigneeName={nameFor(people, card.assignee)}
               onOpen={onOpen}
               onDelete={(id) => dispatch({ type: 'DELETE_CARD', id })}
             />
@@ -175,12 +178,18 @@ function Column({ column, cards, total, filtered, dispatch, onOpen, decor, peopl
           {cards.length === 0 && <li className="empty-col">{decor.empty}</li>}
         </ul>
       </SortableContext>
-      <QuickAdd people={people} onAdd={(fields) => dispatch({ type: 'ADD_CARD', columnId: column.id, fields })} />
+      <QuickAdd
+        people={people}
+        onInvite={onInvite}
+        onAdd={(fields) => dispatch({ type: 'ADD_CARD', columnId: column.id, fields })}
+      />
     </section>
   )
 }
 
-export default function Board({ project, matches, filtered, dispatch, onOpen, decor, people }) {
+// people: who cards can be assigned to (the project's members).
+// onInvite(email): invites someone new; left out when the user can't.
+export default function Board({ project, matches, filtered, dispatch, onOpen, decor, people, onInvite }) {
   const [activeId, setActiveId] = useState(null)
   // Phones only: which column is on screen
   const [shownCol, setShownCol] = useState('todo')
@@ -244,6 +253,7 @@ export default function Board({ project, matches, filtered, dispatch, onOpen, de
               onOpen={onOpen}
               decor={decor}
               people={people}
+              onInvite={onInvite}
               shown={shownCol === col.id}
             />
           )
@@ -251,7 +261,11 @@ export default function Board({ project, matches, filtered, dispatch, onOpen, de
       </div>
       <DragOverlay>
         {activeId && project.cards[activeId] ? (
-          <CardView card={{ ...project.cards[activeId], status: null }} className="overlay" />
+          <CardView
+            card={{ ...project.cards[activeId], status: null }}
+            assigneeName={nameFor(people, project.cards[activeId].assignee)}
+            className="overlay"
+          />
         ) : null}
       </DragOverlay>
     </DndContext>

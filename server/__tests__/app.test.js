@@ -12,7 +12,7 @@ let mailer
 
 beforeEach(async () => {
   db = openDatabase(':memory:')
-  mailer = { sendPasswordReset: vi.fn() }
+  mailer = { sendPasswordReset: vi.fn(), sendProjectInvite: vi.fn() }
   server = createApp(db, { mailer, appUrl: 'http://daloy.test/' }).listen(0, 'localhost')
   await new Promise((resolve) => server.once('listening', resolve))
   base = `http://localhost:${server.address().port}/api`
@@ -70,6 +70,12 @@ describe('without logging in', () => {
     ['PATCH', '/cards/c1', { title: 'X' }],
     ['DELETE', '/cards/c1'],
     ['POST', '/import', { projects: [] }],
+    ['POST', '/projects/p1/members', { email: 'a@b.co' }],
+    ['POST', '/projects/p1/members/m1/resend'],
+    ['DELETE', '/projects/p1/members/m1'],
+    ['POST', '/invites/accept', { token: 'x'.repeat(43) }],
+    ['PATCH', '/me', { name: 'X' }],
+    ['PATCH', '/projects/p1/members/m1', { name: 'X' }],
   ])('answers 401 to %s %s', async (method, path, body) => {
     expect(await browser()(method, path, body)).toMatchObject({ status: 401, body: { error: 'Mag-log in muna' } })
   })
@@ -392,15 +398,173 @@ describe('with a logged-in user', () => {
     it('updates and deletes a card', async () => {
       const [, candy] = await projects()
       const id = candy.columns[0].cardIds[0]
-      const updated = await call('PATCH', `/cards/${id}`, { status: 'done', assignee: 'Joana' })
+      const updated = await call('PATCH', `/cards/${id}`, { status: 'done', assignee: 'Joana@Example.com' })
       expect(updated.status).toBe(200)
-      expect(updated.body).toMatchObject({ status: 'done', assignee: 'Joana' })
+      expect(updated.body).toMatchObject({ status: 'done', assignee: 'joana@example.com' })
 
       expect((await call('DELETE', `/cards/${id}`)).status).toBe(204)
       expect(await call('PATCH', `/cards/${id}`, { title: 'X' })).toMatchObject({
         status: 404,
         body: { error: 'Hindi nahanap ang card' },
       })
+    })
+
+    it('answers 400 when assigning someone who is not in the project, or a name with no email', async () => {
+      const [, candy] = await projects()
+      const id = candy.columns[0].cardIds[0]
+      expect(await call('PATCH', `/cards/${id}`, { assignee: 'mika@example.com' })).toMatchObject({
+        status: 400,
+        body: { error: 'Hindi kasali sa proyektong ito si mika@example.com. Imbitahan muna siya.' },
+      })
+      expect((await call('PATCH', `/cards/${id}`, { assignee: 'Mika' })).status).toBe(400)
+    })
+  })
+
+  describe('sharing a project', () => {
+    // Invites the email to Midnight Plans and returns the token from the
+    // emailed link
+    async function invite(email) {
+      mailer.sendProjectInvite.mockClear()
+      const res = await call('POST', `/projects/${mid.id}/members`, { email })
+      expect(res.status).toBe(201)
+      await vi.waitFor(() => expect(mailer.sendProjectInvite).toHaveBeenCalledOnce())
+      const { link } = mailer.sendProjectInvite.mock.calls[0][0]
+      return link.split('#invite=')[1]
+    }
+
+    const midFor = async (who) => (await who('GET', '/projects')).body.find((p) => p.id === mid.id)
+
+    it('emails an invite link and lists the person as pending', async () => {
+      const res = await call('POST', `/projects/${mid.id}/members`, { email: ' Mika@Example.com ' })
+      expect(res.status).toBe(201)
+      expect(res.body.members.map((m) => [m.email, m.role, m.status])).toEqual([
+        ['joana@example.com', 'owner', 'joined'],
+        ['mika@example.com', 'member', 'pending'],
+      ])
+      await vi.waitFor(() =>
+        expect(mailer.sendProjectInvite).toHaveBeenCalledWith({
+          to: 'mika@example.com',
+          projectName: 'Midnight Plans',
+          invitedBy: 'joana@example.com',
+          link: expect.stringMatching(/^http:\/\/daloy\.test\/#invite=[\w-]{43}$/),
+        }),
+      )
+    })
+
+    it('lets the invited person see who invited them before logging in, then join', async () => {
+      const token = await invite('mika@example.com')
+      expect(await browser()('POST', '/invites/check', { token })).toMatchObject({
+        status: 200,
+        body: { email: 'mika@example.com', projectName: 'Midnight Plans', invitedBy: 'joana@example.com' },
+      })
+
+      const mika = await signedUp('mika@example.com')
+      expect((await mika('GET', '/projects')).body).toEqual([])
+      expect(await mika('POST', '/invites/accept', { token })).toMatchObject({ status: 200, body: { projectId: mid.id } })
+
+      const shared = await midFor(mika)
+      expect(shared).toMatchObject({ name: 'Midnight Plans', role: 'member' })
+      expect(Object.keys(shared.cards)).toHaveLength(3)
+
+      // Used up
+      expect(await mika('POST', '/invites/accept', { token })).toMatchObject({
+        status: 400,
+        body: { error: 'Hindi na gumagana ang imbitasyong ito. Humingi ng bagong imbitasyon sa may-ari ng proyekto.' },
+      })
+      expect((await browser()('POST', '/invites/check', { token })).status).toBe(400)
+    })
+
+    it('answers 403 to someone logged in with another email', async () => {
+      const token = await invite('mika@example.com')
+      const other = await signedUp('someone@example.com')
+      const res = await other('POST', '/invites/accept', { token })
+      expect(res.status).toBe(403)
+      expect(res.body.error).toMatch('Para kay mika@example.com')
+    })
+
+    it('lets a member work on cards but not change the project or its members', async () => {
+      const token = await invite('mika@example.com')
+      const mika = await signedUp('mika@example.com')
+      await mika('POST', '/invites/accept', { token })
+
+      const made = await mika('POST', `/projects/${mid.id}/cards`, { title: 'From Mika', assignee: 'joana@example.com' })
+      expect(made).toMatchObject({ status: 201, body: { key: 'MID-4', assignee: 'joana@example.com' } })
+
+      for (const [method, path, body] of [
+        ['PATCH', `/projects/${mid.id}`, { name: 'Taken' }],
+        ['DELETE', `/projects/${mid.id}`],
+        ['POST', `/projects/${mid.id}/members`, { email: 'friend@example.com' }],
+      ]) {
+        expect(await mika(method, path, body)).toMatchObject({
+          status: 403,
+          body: { error: 'Ang may-ari lang ng proyekto ang makakagawa nito' },
+        })
+      }
+      expect((await projects())[0].name).toBe('Midnight Plans')
+    })
+
+    it('can assign a pending invite, and unassigns their cards when they are removed', async () => {
+      await invite('mika@example.com')
+      const card = (await call('POST', `/projects/${mid.id}/cards`, { title: 'For Mika', assignee: 'mika@example.com' })).body
+      expect(card.assignee).toBe('mika@example.com')
+
+      const member = (await midFor(call)).members[1]
+      expect(await call('DELETE', `/projects/${mid.id}/members/${member.id}`)).toMatchObject({ status: 204 })
+      expect((await midFor(call)).cards[card.id].assignee).toBe('')
+      expect((await call('DELETE', `/projects/${mid.id}/members/${member.id}`)).status).toBe(404)
+    })
+
+    it('lets a member leave', async () => {
+      const token = await invite('mika@example.com')
+      const mika = await signedUp('mika@example.com')
+      await mika('POST', '/invites/accept', { token })
+      const me = (await midFor(mika)).members.find((m) => m.email === 'mika@example.com')
+      expect((await mika('DELETE', `/projects/${mid.id}/members/${me.id}`)).status).toBe(204)
+      expect((await mika('GET', '/projects')).body).toEqual([])
+    })
+
+    it('sends a pending invite again with a new link', async () => {
+      const first = await invite('mika@example.com')
+      const member = (await midFor(call)).members[1]
+      mailer.sendProjectInvite.mockClear()
+      expect((await call('POST', `/projects/${mid.id}/members/${member.id}/resend`)).status).toBe(204)
+      await vi.waitFor(() => expect(mailer.sendProjectInvite).toHaveBeenCalledOnce())
+      const second = mailer.sendProjectInvite.mock.calls[0][0].link.split('#invite=')[1]
+      expect(second).not.toBe(first)
+      expect((await browser()('POST', '/invites/check', { token: first })).status).toBe(400)
+      expect((await browser()('POST', '/invites/check', { token: second })).status).toBe(200)
+    })
+
+    it('answers 400 for a bad email, and 409 for someone already invited', async () => {
+      expect(await call('POST', `/projects/${mid.id}/members`, { email: '' })).toMatchObject({
+        status: 400,
+        body: { error: 'Ilagay ang email ng iimbitahan' },
+      })
+      expect((await call('POST', `/projects/${mid.id}/members`, { email: 'not-an-email' })).status).toBe(400)
+      await invite('mika@example.com')
+      expect((await call('POST', `/projects/${mid.id}/members`, { email: 'mika@example.com' })).status).toBe(409)
+      expect(mailer.sendProjectInvite).toHaveBeenCalledOnce()
+    })
+
+    it('shows names: the one given when inviting, then the one the person picks', async () => {
+      await call('PATCH', '/me', { name: ' Joana T. ' })
+      const res = await call('POST', `/projects/${mid.id}/members`, { email: 'mika@example.com', name: 'Mika' })
+      expect(res.body.members.map((m) => m.name)).toEqual(['Joana T.', 'Mika'])
+
+      const member = res.body.members[1]
+      const renamed = await call('PATCH', `/projects/${mid.id}/members/${member.id}`, { name: 'Mika S.' })
+      expect(renamed.body.members[1].name).toBe('Mika S.')
+
+      const token = mailer.sendProjectInvite.mock.calls[0][0].link.split('#invite=')[1]
+      expect((await browser()('POST', '/invites/check', { token })).body).toMatchObject({ name: 'Mika S.', invitedBy: 'Joana T.' })
+
+      const mika = (await browser()('POST', '/register', { email: 'mika@example.com', password: PASSWORD, name: 'Mika Santos' }))
+      expect(mika.body.user.name).toBe('Mika Santos')
+    })
+
+    it('answers 404 to inviting into a project that is not yours to see', async () => {
+      const other = await signedUp('mika@example.com')
+      expect((await other('POST', `/projects/${mid.id}/members`, { email: 'x@example.com' })).status).toBe(404)
     })
   })
 

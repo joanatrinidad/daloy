@@ -31,6 +31,13 @@ vi.mock('../api', async (importOriginal) => {
       updateCard: fn(),
       deleteCard: fn(),
       importProjects: fn(),
+      updateMe: fn(),
+      inviteMember: fn(),
+      renameMember: fn(),
+      resendInvite: fn(),
+      removeMember: fn(),
+      checkInvite: fn(),
+      acceptInvite: fn(),
     },
   }
 })
@@ -297,5 +304,229 @@ describe('with a board saved in this browser', () => {
     render(<App />)
     await screen.findByRole('heading', { name: "Hindi maabot ang server" })
     expect(screen.queryByRole('region', { name: 'Board na naka-save sa browser na ito' })).toBeNull()
+  })
+})
+
+describe('assigning cards to project members', () => {
+  const openCard = async (user, key) => {
+    await screen.findByRole('heading', { name: 'Midnight Plans' })
+    await user.click(screen.getByRole('button', { name: new RegExp(`^${key} `) }))
+    return screen.getByRole('combobox', { name: 'Nakatalaga' })
+  }
+  const optionTexts = (select) => [...select.options].map((o) => o.textContent)
+
+  // Midnight Plans as the server sends it after inviting `email`
+  const withInvited = (email, name = '') => {
+    const p = midnight()
+    p.members.push({ id: 'm-new', email, name, role: 'member', status: 'pending' })
+    return p
+  }
+
+  it("offers the project's members by name, and lets the owner invite someone new", async () => {
+    render(<App />)
+    const user = userEvent.setup()
+    const select = await openCard(user, 'MID-2')
+    expect(optionTexts(select)).toEqual([
+      'Walang nakatalaga',
+      'Joana Trinidad (may-ari)',
+      'Mika Santos',
+      'lea (hindi pa sumasali)',
+      '＋ Mag-imbita gamit ang email…',
+    ])
+
+    api.inviteMember.mockResolvedValue(withInvited('ana@example.com', 'Ana Cruz'))
+    await user.selectOptions(select, '＋ Mag-imbita gamit ang email…')
+    await user.type(screen.getByLabelText('Pangalan ng iimbitahan'), 'Ana Cruz')
+    await user.type(screen.getByLabelText('Email ng iimbitahan'), ' Ana@Example.com ')
+    await user.click(screen.getByRole('button', { name: 'Imbitahan' }))
+
+    await waitFor(() => expect(select.value).toBe('ana@example.com'))
+    expect(api.inviteMember).toHaveBeenCalledWith('p-mid', 'ana@example.com', 'Ana Cruz')
+    expect(select.selectedOptions[0].textContent).toBe('Ana Cruz (hindi pa sumasali)')
+    expect(screen.queryByLabelText('Email ng iimbitahan')).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'I-save' }))
+    await waitFor(() => expect(api.updateCard).toHaveBeenCalledWith('c2', expect.objectContaining({ assignee: 'ana@example.com' })))
+  })
+
+  it("shows why an invite didn't work, and keeps the assignee as it was", async () => {
+    api.inviteMember.mockRejectedValue(new ApiError(409, 'Naimbitahan na si lea@example.com.'))
+    render(<App />)
+    const user = userEvent.setup()
+    const select = await openCard(user, 'MID-1')
+    await user.selectOptions(select, '＋ Mag-imbita gamit ang email…')
+    await user.type(screen.getByLabelText('Email ng iimbitahan'), 'lea@example.com{Enter}')
+    expect((await screen.findByRole('alert')).textContent).toBe('Naimbitahan na si lea@example.com.')
+    expect(select.value).toBe('joana@example.com')
+  })
+
+  it('does not offer inviting in a project the user only joined', async () => {
+    api.listProjects.mockResolvedValue([{ ...midnight(), role: 'member' }])
+    render(<App />)
+    const user = userEvent.setup()
+    const select = await openCard(user, 'MID-2')
+    expect(optionTexts(select)).not.toContain('＋ Mag-imbita gamit ang email…')
+    await user.keyboard('{Escape}')
+    expect(screen.getByText(/ibinahagi ni Joana Trinidad/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Mga setting ng proyekto' })).toBeNull()
+  })
+
+  it('shows names on the cards and in the list, not emails', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Midnight Plans' })
+    // MID-1 is assigned to joana@example.com
+    expect(screen.getAllByTitle('Joana Trinidad').length).toBeGreaterThan(0)
+    await userEvent.setup().click(screen.getByRole('tab', { name: 'Listahan' }))
+    expect(screen.getByText('Joana Trinidad', { selector: '.assignee-name' })).toBeTruthy()
+    expect(screen.queryByText('joana@example.com', { selector: '.assignee-name' })).toBeNull()
+  })
+})
+
+describe('your name', () => {
+  it('is changed from the account button, then the board reloads to show it', async () => {
+    api.updateMe.mockResolvedValue({ user: { ...JOANA, name: 'Joana T.' } })
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Midnight Plans' })
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Iyong account (joana@example.com)' }))
+    const field = screen.getByLabelText(/^Pangalan/)
+    await user.clear(field)
+    await user.type(field, ' Joana T. {Enter}')
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(api.updateMe).toHaveBeenCalledWith('Joana T.')
+    expect(api.listProjects).toHaveBeenCalledTimes(2)
+    expect(screen.getByRole('button', { name: 'Iyong account (joana@example.com)' }).textContent).toBe('Joana T.')
+  })
+
+  it('is asked for when making an account', async () => {
+    api.me.mockRejectedValue(notLoggedIn())
+    api.register.mockResolvedValue({ user: { ...JOANA, name: 'Joana' } })
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Maligayang pagbabalik' })
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Gumawa ng account' }))
+    await user.type(screen.getByLabelText(/^Pangalan/), 'Joana')
+    await user.type(screen.getByLabelText('Email'), 'joana@example.com')
+    await user.type(screen.getByLabelText(/^Password/), 'correct horse')
+    await user.click(screen.getByRole('button', { name: 'Gumawa ng account' }))
+    await screen.findByRole('heading', { name: 'Midnight Plans' })
+    expect(api.register).toHaveBeenCalledWith('joana@example.com', 'correct horse', 'Joana')
+  })
+})
+
+describe('the members window', () => {
+  const openMembers = async (user) => {
+    await screen.findByRole('heading', { name: 'Midnight Plans' })
+    await user.click(screen.getByRole('button', { name: 'Mga miyembro (3)' }))
+    return screen.getByRole('dialog')
+  }
+
+  it('lets the owner invite, name, send an invite again, and remove someone', async () => {
+    render(<App />)
+    const user = userEvent.setup()
+    const dialog = await openMembers(user)
+    expect(dialog.textContent).toMatch('Mika Santosmika@example.com')
+    expect(dialog.textContent).toMatch('lea@example.com · hindi pa sumasali')
+
+    const after = midnight()
+    after.members.push({ id: 'm-new', email: 'ana@example.com', name: '', role: 'member', status: 'pending' })
+    api.inviteMember.mockResolvedValue(after)
+    await user.type(screen.getByLabelText('Email ng iimbitahan'), 'ana@example.com{Enter}')
+    expect(await screen.findByText('ana@example.com')).toBeTruthy()
+    expect(api.inviteMember).toHaveBeenCalledWith('p-mid', 'ana@example.com', '')
+
+    const named = midnight()
+    named.members[2].name = 'Lea Reyes'
+    api.renameMember.mockResolvedValue(named)
+    await user.click(screen.getByRole('button', { name: 'Palitan ang pangalan ni lea@example.com' }))
+    await user.type(screen.getByLabelText('Pangalan ni lea@example.com'), 'Lea Reyes{Enter}')
+    expect(await screen.findByText('Lea Reyes')).toBeTruthy()
+    expect(api.renameMember).toHaveBeenCalledWith('p-mid', 'm-lea', 'Lea Reyes')
+    // Mika joined, so only she can change her name
+    expect(screen.queryByRole('button', { name: 'Palitan ang pangalan ni mika@example.com' })).toBeNull()
+
+    await user.click(screen.getAllByRole('button', { name: 'Ipadala muli' })[0])
+    expect(api.resendInvite).toHaveBeenCalledWith('p-mid', 'm-lea')
+    expect(await screen.findByRole('button', { name: 'Naipadala' })).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: 'Alisin' }))
+    await user.click(screen.getByRole('button', { name: 'Oo, alisin' }))
+    await waitFor(() => expect(screen.queryByText('mika@example.com')).toBeNull())
+    expect(api.removeMember).toHaveBeenCalledWith('p-mid', 'm-mika')
+  })
+
+  it('lets a member leave, which closes the project', async () => {
+    api.me.mockResolvedValue({ user: { id: 'u2', email: 'mika@example.com' } })
+    api.listProjects.mockResolvedValue([{ ...midnight(), role: 'member' }, candy()])
+    render(<App />)
+    const user = userEvent.setup()
+    await openMembers(user)
+    expect(screen.queryByLabelText('Email ng iimbitahan')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Alisin' })).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'Umalis' }))
+    await user.click(screen.getByRole('button', { name: 'Oo, umalis sa proyekto' }))
+    expect(await screen.findByRole('heading', { name: 'Candy Club' })).toBeTruthy()
+    expect(api.removeMember).toHaveBeenCalledWith('p-mid', 'm-mika')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+})
+
+describe('opening an invite link', () => {
+  const TOKEN = 'i'.repeat(43)
+  const INVITE = { email: 'mika@example.com', projectName: 'Shared Plans', invitedBy: 'joana@example.com' }
+  const openInviteLink = () => window.history.replaceState(null, '', `/#invite=${TOKEN}`)
+  const shared = () => ({ ...candy(), id: 'p-shared', name: 'Shared Plans', role: 'member' })
+
+  afterEach(() => window.history.replaceState(null, '', '/'))
+
+  it('says who invited you on the login screen, then joins after logging in', async () => {
+    api.me.mockRejectedValue(notLoggedIn())
+    api.checkInvite.mockResolvedValue(INVITE)
+    api.login.mockResolvedValue({ user: { id: 'u2', email: 'mika@example.com' } })
+    api.acceptInvite.mockResolvedValue({ projectId: 'p-shared' })
+    openInviteLink()
+    render(<App />)
+
+    expect((await screen.findByText(/Inimbitahan ka ni joana@example.com/)).textContent).toMatch('Shared Plans')
+    expect(window.location.hash).toBe('')
+    expect(api.checkInvite).toHaveBeenCalledWith(TOKEN)
+    expect(screen.getByLabelText('Email').value).toBe('mika@example.com')
+
+    api.listProjects.mockResolvedValue([shared()])
+    const user = userEvent.setup()
+    await user.type(screen.getByLabelText(/^Password/), 'mika password')
+    await user.click(screen.getByRole('button', { name: 'Mag-log in' }))
+
+    expect(await screen.findByRole('heading', { name: 'Shared Plans' })).toBeTruthy()
+    expect(api.acceptInvite).toHaveBeenCalledExactlyOnceWith(TOKEN)
+    expect(await screen.findByText(/^Sumali ka na sa proyekto/)).toBeTruthy()
+  })
+
+  it('joins straight away when already logged in', async () => {
+    api.acceptInvite.mockResolvedValue({ projectId: 'p-shared' })
+    api.listProjects.mockResolvedValueOnce([midnight()]).mockResolvedValue([midnight(), shared()])
+    openInviteLink()
+    render(<App />)
+    expect(await screen.findByRole('heading', { name: 'Shared Plans' })).toBeTruthy()
+    expect(api.acceptInvite).toHaveBeenCalledExactlyOnceWith(TOKEN)
+  })
+
+  it('says why when the link is for another email', async () => {
+    api.acceptInvite.mockRejectedValue(new ApiError(403, 'Para kay mika@example.com ang imbitasyong ito.'))
+    openInviteLink()
+    render(<App />)
+    expect((await screen.findByRole('alert')).textContent).toMatch('Hindi nakasali sa proyekto: Para kay mika@example.com')
+    expect(screen.getByRole('heading', { name: 'Midnight Plans' })).toBeTruthy()
+  })
+
+  it('says so on the login screen when the link no longer works', async () => {
+    api.me.mockRejectedValue(notLoggedIn())
+    api.checkInvite.mockRejectedValue(new ApiError(400, 'Hindi na gumagana ang imbitasyong ito.'))
+    openInviteLink()
+    render(<App />)
+    expect((await screen.findByRole('alert')).textContent).toBe('Hindi na gumagana ang imbitasyong ito.')
+    expect(screen.getByLabelText('Email').value).toBe('')
   })
 })

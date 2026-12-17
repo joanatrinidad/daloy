@@ -96,11 +96,32 @@ describe('LoginScreen', () => {
     expect(password().minLength).toBe(8)
     expect(screen.getByText('Hindi bababa sa 8 character')).toBeTruthy()
 
+    await user.type(screen.getByLabelText(/^Pangalan/), '  Joana Trinidad ')
     await user.type(email(), 'joana@example.com')
     await user.type(password(), 'correct horse')
     await user.click(screen.getByRole('button', { name: 'Gumawa ng account' }))
-    expect(onRegister).toHaveBeenCalledWith('joana@example.com', 'correct horse')
+    expect(onRegister).toHaveBeenCalledWith('joana@example.com', 'correct horse', 'Joana Trinidad')
     expect(onLogin).not.toHaveBeenCalled()
+  })
+
+  it('fills in the name and email an invite was sent with', async () => {
+    render(
+      <LoginScreen
+        initialMode="create"
+        invite={{ email: 'mika@example.com', name: 'Mika', projectName: 'Shared', invitedBy: 'Joana' }}
+        onLogin={vi.fn()}
+        onRegister={vi.fn()}
+        onForgot={vi.fn()}
+      />,
+    )
+    expect(screen.getByLabelText(/^Pangalan/).value).toBe('Mika')
+    expect(email().value).toBe('mika@example.com')
+    expect(screen.getByText(/Inimbitahan ka ni Joana/)).toBeTruthy()
+  })
+
+  it('does not ask for a name when logging in', () => {
+    setup()
+    expect(screen.queryByLabelText(/^Pangalan/)).toBeNull()
   })
 
   it('clears the error when switching between logging in and making an account', async () => {

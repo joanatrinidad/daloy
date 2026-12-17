@@ -4,7 +4,7 @@
 // (curl, Postman, a bug in the app). Each parse* function returns only the
 // fields it knows, cleaned up, or throws a 400 Bad Request explaining why.
 
-import { PRIORITIES, STATUSES, TYPES } from '../src/constants.js'
+import { EMAIL_PATTERN, PRIORITIES, STATUSES, TYPES } from '../src/constants.js'
 import { HttpError } from './errors.js'
 
 const STATUS_IDS = STATUSES.map((s) => s.id)
@@ -72,24 +72,31 @@ const PROJECT_RULES = {
   icon: (v) => matches(v, 'icon', /^[a-z0-9-]{1,40}$/, 'must be an icon name like "palm"'),
 }
 
+// Emails are trimmed and lowercased, so Joana@Mail.com and joana@mail.com
+// are the same account. missing: the message when there is no email at all.
+function email(value, missing = 'Ilagay ang iyong email') {
+  if (typeof value !== 'string' || !value.trim()) throw bad(missing)
+  const v = value.trim().toLowerCase()
+  if (v.length > 254 || !EMAIL_PATTERN.test(v)) throw bad('Maglagay ng email na tulad ng pangalan@example.com')
+  return v
+}
+
+// '' (nobody) or the email of someone in the project. Whether they are in the
+// project is checked in board.js.
+function assignee(value) {
+  if (typeof value !== 'string') throw bad('assignee must be text')
+  return value.trim() === '' ? '' : email(value)
+}
+
 const CARD_RULES = {
   title: (v) => text(v, 'title', 200, { required: true }),
   description: (v) => text(v, 'description', 5000),
   type: (v) => oneOf(v, 'type', TYPES),
   priority: (v) => oneOf(v, 'priority', PRIORITIES),
-  assignee: (v) => text(v, 'assignee', 100),
+  assignee,
   dueDate,
   labels,
   status: (v) => oneOf(v, 'status', STATUS_IDS),
-}
-
-// Emails are trimmed and lowercased, so Joana@Mail.com and joana@mail.com
-// are the same account
-function email(value) {
-  if (typeof value !== 'string' || !value.trim()) throw bad('Ilagay ang iyong email')
-  const v = value.trim().toLowerCase()
-  if (v.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) throw bad('Maglagay ng email na tulad ng pangalan@example.com')
-  return v
 }
 
 // Passwords are kept exactly as typed. isNew: a new password must be at least
@@ -101,17 +108,34 @@ function password(value, { isNew }) {
   return value
 }
 
-// POST /api/register and POST /api/login: body { email, password, remember? }.
-// newAccount: the password is a new one.
+// A person's name, shown instead of their email. Optional: '' means none.
+function personName(value) {
+  if (value === undefined) return ''
+  if (typeof value !== 'string') throw bad('Dapat text ang pangalan')
+  const v = value.trim().replace(/\s+/g, ' ')
+  if (v.length > 60) throw bad('Hanggang 60 character lang ang pangalan')
+  return v
+}
+
+// POST /api/register and POST /api/login: body { email, password, remember?, name? }.
+// newAccount: the password is a new one, and a name may come with it.
 // remember ("Tandaan ako" on the login form) is true unless it is sent as false.
 export function parseCredentials(body, { newAccount = false } = {}) {
   if (!isObject(body)) throw bad('Request body must be a JSON object')
   if (body.remember !== undefined && typeof body.remember !== 'boolean') throw bad('remember must be true or false')
-  return {
+  const credentials = {
     email: email(body.email),
     password: password(body.password, { isNew: newAccount }),
     remember: body.remember ?? true,
   }
+  return newAccount ? { ...credentials, name: personName(body.name) } : credentials
+}
+
+// PATCH /api/me and PATCH /api/projects/:id/members/:memberId: body { name }
+export function parseName(body) {
+  if (!isObject(body)) throw bad('Request body must be a JSON object')
+  if (body.name === undefined) throw bad('name is required')
+  return { name: personName(body.name) }
 }
 
 // POST /api/forgot-password: body { email }
@@ -128,6 +152,23 @@ export function parsePasswordReset(body) {
   if (!isObject(body)) throw bad('Request body must be a JSON object')
   if (typeof body.token !== 'string' || !/^[\w-]{43}$/.test(body.token)) throw bad(RESET_LINK_FAILED)
   return { token: body.token, password: password(body.password, { isNew: true }) }
+}
+
+// POST /api/projects/:id/members: body { email, name? }
+export function parseInvite(body) {
+  if (!isObject(body)) throw bad('Request body must be a JSON object')
+  return { email: email(body.email, 'Ilagay ang email ng iimbitahan'), name: personName(body.name) }
+}
+
+export const INVITE_LINK_FAILED =
+  'Hindi na gumagana ang imbitasyong ito. Humingi ng bagong imbitasyon sa may-ari ng proyekto.'
+
+// POST /api/invites/check and /api/invites/accept: body { token }, from the
+// emailed invite link
+export function parseInviteToken(body) {
+  if (!isObject(body)) throw bad('Request body must be a JSON object')
+  if (typeof body.token !== 'string' || !/^[\w-]{43}$/.test(body.token)) throw bad(INVITE_LINK_FAILED)
+  return { token: body.token }
 }
 
 // POST /api/projects. id is optional: the app may make its own so it can show
@@ -185,7 +226,14 @@ export function parseImport(body) {
           if (!Object.hasOwn(raw.cards, cardId)) throw bad(`card ${cardId} is in a column but has no details`)
           const card = pick(
             raw.cards[cardId],
-            { ...CARD_RULES, id, key: (v) => matches(v, 'key', /^[A-Z0-9]{1,10}-\d{1,9}$/, 'must look like MID-12') },
+            {
+              ...CARD_RULES,
+              id,
+              key: (v) => matches(v, 'key', /^[A-Z0-9]{1,10}-\d{1,9}$/, 'must look like MID-12'),
+              // A browser board's assignees are typed-in names, not emails.
+              // replaceAllProjects keeps only the user's own email.
+              assignee: (v) => text(v, 'assignee', 100),
+            },
             ['id', 'key', 'title'],
           )
           if (card.id !== cardId) throw bad(`card ${cardId} has a different id inside`)

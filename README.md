@@ -31,7 +31,7 @@ Then open http://localhost:5173 and create an account. New accounts start with a
 - **web**: the React app (Vite) on port 5173
 - **api**: the server on port 3001, which keeps everything in `server/daloy.db`
 
-Vite passes every request to `/api` on to the server, so the browser only talks to port 5173. To run just one of them, use `npm run web` or `npm run server`.
+Vite passes every request to `/api` on to the server, so the browser only talks to port 5173. Vite waits until the server answers before it starts, and gives up after 30 seconds. To run just one of them, use `npm run web` or `npm run server`.
 
 The database file is made on the first run. To start over, stop the server and delete `server/daloy.db`; that deletes every account too.
 

@@ -1,8 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { EMAIL_PATTERN } from './constants'
 import { LOCALE, parseISO, toISO, todayISO } from './dates'
 import { TYPES } from './store'
-import { Avatar, CalendarIcon, DueChip, TypeIcon, typeLabel } from './ui'
+import { Avatar, CalendarIcon, DueChip, TypeIcon, memberNote, nameFor, personLabel, personName, typeLabel } from './ui'
 
 /* ---------------------------------------------------------------------
    Popover: rendered into <body> so the column's overflow can't clip it.
@@ -202,36 +203,66 @@ function DuePanel({ value, onPick }) {
 }
 
 /* ---------------- assignee ---------------- */
-function PeoplePanel({ value, people, onPick }) {
+// people: the project's members. onInvite(email): invites someone new, so
+// they can be picked; left out when the user can't invite (not the owner).
+function PeoplePanel({ value, people, onPick, onInvite }) {
   const [q, setQ] = useState('')
   const [active, setActive] = useState(0)
+  const [inviting, setInviting] = useState(false)
+  const [error, setError] = useState(null)
   const listId = useId()
-  const query = q.trim()
-  const lower = query.toLowerCase()
+  const lower = q.trim().toLowerCase()
 
-  const matches = people.filter((p) => p.toLowerCase().includes(lower))
+  // Found by name or by email; shown by name. An option's `name` is the
+  // email the card gets.
+  const matches = people.filter((p) => p.email.includes(lower) || personName(p).toLowerCase().includes(lower))
+  const canInvite = Boolean(onInvite) && EMAIL_PATTERN.test(lower) && !people.some((p) => p.email === lower)
   const options = [
     ...(lower && !'walang nakatalaga'.includes(lower) ? [] : [{ name: '', text: 'Walang nakatalaga' }]),
-    ...matches.map((p) => ({ name: p, text: p })),
-    ...(query && !people.some((p) => p.toLowerCase() === lower) ? [{ name: query, text: `Italaga kay “${query}”`, add: true }] : []),
+    ...matches.map((p) => ({ name: p.email, text: personLabel(p, people), note: memberNote(p) })),
+    ...(canInvite ? [{ name: lower, text: `Imbitahan at italaga kay ${lower}`, add: true }] : []),
   ]
   const current = Math.min(active, options.length - 1)
+
+  const choose = async (option) => {
+    if (!option || inviting) return
+    if (!option.add) return onPick(option.name)
+    setInviting(true)
+    setError(null)
+    try {
+      await onInvite(option.name)
+      onPick(option.name)
+    } catch (err) {
+      setError(err.message)
+      setInviting(false)
+    }
+  }
+
+  // Why nothing matches, and what to do about it
+  const hint =
+    lower && !canInvite && matches.length === 0
+      ? onInvite
+        ? 'Ilagay ang buong email para imbitahan siya.'
+        : 'Ang may-ari lang ng proyekto ang makakapag-imbita ng bagong tao.'
+      : null
 
   return (
     <div className="people-panel">
       <input
         autoFocus
         className="pop-search"
-        placeholder="Maghanap ng tao"
-        aria-label="Maghanap ng tao"
+        placeholder={onInvite ? 'Maghanap o mag-imbita gamit ang email' : 'Maghanap ng tao'}
+        aria-label={onInvite ? 'Maghanap ng tao o mag-imbita gamit ang email' : 'Maghanap ng tao'}
         role="combobox"
         aria-expanded="true"
         aria-controls={listId}
         aria-activedescendant={options.length ? `${listId}-${current}` : undefined}
         value={q}
+        readOnly={inviting}
         onChange={(e) => {
           setQ(e.target.value)
           setActive(0)
+          setError(null)
         }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') {
@@ -242,7 +273,7 @@ function PeoplePanel({ value, people, onPick }) {
             setActive((current - 1 + options.length) % options.length)
           } else if (e.key === 'Enter') {
             e.preventDefault()
-            if (options[current]) onPick(options[current].name)
+            choose(options[current])
           }
         }}
       />
@@ -255,15 +286,24 @@ function PeoplePanel({ value, people, onPick }) {
             aria-selected={i === current}
             className={`pop-item${i === current ? ' active' : ''}${o.name === value && !o.add ? ' on' : ''}`}
             onPointerEnter={() => setActive(i)}
-            onClick={() => onPick(o.name)}
+            onClick={() => choose(o)}
           >
-            {o.add ? <span className="add-person" aria-hidden="true">＋</span> : <Avatar name={o.name} size={26} />}
-            <span className="pop-name">{o.text}</span>
+            {o.add ? <span className="add-person" aria-hidden="true">＋</span> : <Avatar name={o.name && o.text} size={26} />}
+            <span className="pop-name">
+              {o.add && inviting ? 'Nag-iimbita…' : o.text}
+              {o.note && <span className="pop-note"> {o.note}</span>}
+            </span>
             {o.name === value && !o.add && <span className="pop-check" aria-hidden="true">✓</span>}
           </li>
         ))}
-        {options.length === 0 && <li className="pop-empty">Walang nahanap na tao</li>}
+        {options.length === 0 && !hint && <li className="pop-empty">Walang nahanap na tao</li>}
       </ul>
+      {hint && <p className="pop-empty">{hint}</p>}
+      {error && (
+        <p className="pop-error" role="alert">
+          {error}
+        </p>
+      )}
     </div>
   )
 }
@@ -271,8 +311,9 @@ function PeoplePanel({ value, people, onPick }) {
 /* ---------------------------------------------------------------------
    Quick add: "+ Magdagdag" at the bottom of a column opens a small composer
    with type, due date and assignee pickers.
+   people: the project's members. onInvite(email): see PeoplePanel.
    --------------------------------------------------------------------- */
-export default function QuickAdd({ people, onAdd }) {
+export default function QuickAdd({ people, onAdd, onInvite }) {
   const [open, setOpen] = useState(false)
   const [title, setTitle] = useState('')
   const [type, setType] = useState('task')
@@ -386,13 +427,13 @@ export default function QuickAdd({ people, onAdd }) {
           ref={peopleRef}
           type="button"
           className={`qa-tool${pop === 'people' ? ' open' : ''}`}
-          aria-label={assignee ? `Nakatalaga: ${assignee}` : 'Nakatalaga: wala'}
-          title={assignee ? `Nakatalaga: ${assignee}` : 'Nakatalaga'}
+          aria-label={assignee ? `Nakatalaga: ${nameFor(people, assignee)}` : 'Nakatalaga: wala'}
+          title={assignee ? `Nakatalaga: ${nameFor(people, assignee)}` : 'Nakatalaga'}
           aria-haspopup="dialog"
           aria-expanded={pop === 'people'}
           onClick={() => toggle('people')}
         >
-          <Avatar name={assignee} size={22} />
+          <Avatar name={nameFor(people, assignee)} size={22} />
         </button>
 
         <span className="spacer" />
@@ -436,6 +477,7 @@ export default function QuickAdd({ people, onAdd }) {
           <PeoplePanel
             value={assignee}
             people={people}
+            onInvite={onInvite}
             onPick={(name) => {
               setAssignee(name)
               done()
