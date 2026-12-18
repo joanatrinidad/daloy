@@ -13,8 +13,9 @@
 //   400 Bad Request       the data sent is wrong (or a used-up reset link); "error" says why
 //   401 Unauthorized      not logged in, or wrong email or password
 //   403 Forbidden         you can open the project, but only its owner may do this
-//                         (or: the invite is for another email)
-//   404 Not Found         no project/card/member with that id (for you)
+//                         (or: the invite is for another email, or the
+//                         comment is someone else's)
+//   404 Not Found         no project/card/member/comment with that id (for you)
 //   409 Conflict          clashes with what's already saved (e.g. key taken)
 //   429 Too Many Requests too many attempts; wait a bit
 
@@ -47,6 +48,7 @@ import {
   updateCard,
   updateProject,
 } from './board.js'
+import { addComment, deleteComment, editComment, listComments } from './comments.js'
 import { HttpError } from './errors.js'
 import { consoleMailer } from './mailer.js'
 import { acceptInvite, findInvite, inviteMember, removeMember, renameInvite, resendInvite } from './members.js'
@@ -55,6 +57,7 @@ import {
   RESET_LINK_FAILED,
   parseCardPatch,
   parseColumns,
+  parseComment,
   parseCredentials,
   parseEmail,
   parseImport,
@@ -300,6 +303,35 @@ export function createApp(db, { mailer = consoleMailer, appUrl = 'http://localho
 
   app.delete('/api/cards/:id', auth, (req, res) => {
     if (!deleteCard(db, req.user.id, req.params.id)) throw notFound('card')
+    res.status(204).end()
+  })
+
+  // ----- comments -----
+
+  // A card's comments, oldest first
+  app.get('/api/cards/:id/comments', auth, (req, res) => {
+    const comments = listComments(db, req.user.id, req.params.id)
+    if (!comments) throw notFound('card')
+    res.json(comments)
+  })
+
+  // Add a comment: body { body }. Anyone in the project.
+  app.post('/api/cards/:id/comments', auth, (req, res) => {
+    const comment = addComment(db, req.user.id, req.params.id, parseComment(req.body).body)
+    if (!comment) throw notFound('card')
+    res.status(201).json(comment)
+  })
+
+  // Change a comment's text: body { body }. Its author only.
+  app.patch('/api/comments/:id', auth, (req, res) => {
+    const comment = editComment(db, req.user.id, req.params.id, parseComment(req.body).body)
+    if (!comment) throw notFound('komento')
+    res.json(comment)
+  })
+
+  // Delete a comment: its author, or the project's owner
+  app.delete('/api/comments/:id', auth, (req, res) => {
+    if (!deleteComment(db, req.user.id, req.params.id)) throw notFound('komento')
     res.status(204).end()
   })
 

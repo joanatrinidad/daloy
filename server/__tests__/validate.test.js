@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import { MAX_COMMENT_LENGTH } from '../../src/constants.js'
 import { HttpError } from '../errors.js'
 import {
   parseCardPatch,
   parseColumns,
+  parseComment,
   parseCredentials,
   parseEmail,
   parseImport,
@@ -402,4 +404,26 @@ describe('parseInviteToken', () => {
       expect400(() => parseInviteToken(body), 'Hindi na gumagana ang imbitasyong ito')
     },
   )
+})
+
+describe('parseComment', () => {
+  it('keeps line breaks inside, and trims the ends', () => {
+    expect(parseComment({ body: '\n  Tapos na ang disenyo.\n\nPaki-check.  \n', extra: 1 })).toEqual({
+      body: 'Tapos na ang disenyo.\n\nPaki-check.',
+    })
+  })
+
+  it(`allows up to ${MAX_COMMENT_LENGTH} characters`, () => {
+    expect(parseComment({ body: 'a'.repeat(MAX_COMMENT_LENGTH) }).body).toHaveLength(MAX_COMMENT_LENGTH)
+  })
+
+  it.each([
+    [{}, 'Walang laman ang komento'],
+    [{ body: '   \n ' }, 'Walang laman ang komento'],
+    [{ body: 42 }, 'Walang laman ang komento'],
+    [{ body: 'a'.repeat(MAX_COMMENT_LENGTH + 1) }, `Hanggang ${MAX_COMMENT_LENGTH} character lang ang komento`],
+    [null, 'JSON object'],
+  ])('rejects %j', (body, message) => {
+    expect400(() => parseComment(body), message)
+  })
 })

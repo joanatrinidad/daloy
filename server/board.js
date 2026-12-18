@@ -16,7 +16,8 @@
 //     role: 'owner' | 'member',   (what the logged-in user is)
 //     members: [{ id, email, name, role: 'owner' | 'member', status: 'joined' | 'pending' }, ...],
 //     columns: [{ id: 'todo', title: 'To Do', cardIds: [...] }, ...],
-//     cards: { [cardId]: { id, key, title, ... } } }
+//     cards: { [cardId]: { id, key, title, ..., commentCount } } }
+// commentCount is how many comments the card has (see comments.js).
 // members starts with the owner (whose id is null), then everyone invited.
 // Cards can be assigned to any of them, including people who haven't
 // accepted their invite yet ('pending'). A card's assignee is their email,
@@ -41,8 +42,12 @@ function toCard(row) {
     assignee: row.assignee,
     dueDate: row.due_date,
     labels: JSON.parse(row.labels),
+    commentCount: row.comment_count,
   }
 }
+
+// Card rows are read with this next to cards.*, for toCard's commentCount
+const CARD_COLUMNS = 'cards.*, (SELECT COUNT(*) FROM card_comments WHERE card_id = cards.id) AS comment_count'
 
 // row comes from PROJECT_SELECT. cardRows must already be sorted by position,
 // memberRows in the order they were invited.
@@ -106,7 +111,7 @@ function endOfColumn(db, projectId, status) {
 
 // SQL that is true when the user may open the row of `projects`: they own it
 // or joined it. Needs the user id twice.
-const CAN_OPEN = '(projects.user_id = ? OR projects.id IN (SELECT project_id FROM project_members WHERE user_id = ?))'
+export const CAN_OPEN = '(projects.user_id = ? OR projects.id IN (SELECT project_id FROM project_members WHERE user_id = ?))'
 
 export const OWNER_ONLY = 'Ang may-ari lang ng proyekto ang makakagawa nito'
 
@@ -148,7 +153,7 @@ function refuseTakenId(db, table, id) {
 // The card, if it is in a project the user may open
 const findCard = (db, userId, id) =>
   db
-    .prepare(`SELECT cards.* FROM cards JOIN projects ON projects.id = cards.project_id WHERE cards.id = ? AND ${CAN_OPEN}`)
+    .prepare(`SELECT ${CARD_COLUMNS} FROM cards JOIN projects ON projects.id = cards.project_id WHERE cards.id = ? AND ${CAN_OPEN}`)
     .get(id, userId, userId)
 
 // --- projects -------------------------------------------------------------
@@ -161,7 +166,7 @@ function withCardsAndMembers(db, userId, rows) {
   if (rows.length === 0) return []
   const ids = JSON.stringify(rows.map((p) => p.id))
   const cards = db
-    .prepare('SELECT * FROM cards WHERE project_id IN (SELECT value FROM json_each(?)) ORDER BY position')
+    .prepare(`SELECT ${CARD_COLUMNS} FROM cards WHERE project_id IN (SELECT value FROM json_each(?)) ORDER BY position`)
     .all(ids)
   const members = db
     .prepare(

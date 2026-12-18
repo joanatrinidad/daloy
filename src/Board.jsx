@@ -19,7 +19,7 @@ import {
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import QuickAdd from './QuickAdd'
-import { Avatar, DueChip, Label, PriorityIcon, TypeIcon, nameFor, statusLabel } from './ui'
+import { Avatar, CommentIcon, DueChip, Label, PriorityIcon, TypeIcon, nameFor, statusLabel } from './ui'
 
 // Phones show one column at a time with status tabs above it; a card dropped on a tab moves there
 const TAB = 'tab:'
@@ -111,6 +111,12 @@ function CardView({ card, assigneeName = '', className = '', onDelete, ...rest }
         <TypeIcon type={card.type} />
         <span className={`key${card.status === 'done' ? ' done' : ''}`}>{card.key}</span>
         <DueChip date={card.dueDate} done={card.status === 'done'} />
+        {card.commentCount > 0 && (
+          <span className="comment-count" title={`${card.commentCount} komento`}>
+            <CommentIcon size={13} />
+            {card.commentCount}
+          </span>
+        )}
         <span className="spacer" />
         <span className="card-meta">
           <PriorityIcon priority={card.priority} />
@@ -136,7 +142,7 @@ function SortableCard({ card, assigneeName, onOpen, onDelete }) {
       className={isDragging ? 'dragging' : ''}
       {...attributes}
       {...listeners}
-      aria-label={`${card.key} ${card.title}. Pindutin ang Enter para buksan, Space para ilipat.`}
+      aria-label={`${card.key} ${card.title}.${card.commentCount > 0 ? ` ${card.commentCount} komento.` : ''} Pindutin ang Enter para buksan, Space para ilipat.`}
       onClick={() => onOpen(card.id)}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {

@@ -25,6 +25,10 @@ vi.mock('../api', async (importOriginal) => {
       resendInvite: fn(),
       removeMember: fn(),
       acceptInvite: fn(),
+      listComments: fn(),
+      addComment: fn(),
+      editComment: fn(),
+      deleteComment: fn(),
     },
   }
 })
@@ -406,6 +410,23 @@ describe('reducer', () => {
     expect(next.projects[1]).toBe(state.projects[1])
   })
 
+  it('COMMENT_COUNT sets or changes the count of one card, never below zero', () => {
+    const counted = reducer(base(), { type: 'COMMENT_COUNT', projectId: 'p-mid', cardId: 'c2', count: 3 })
+    expect(counted.projects[0].cards.c2.commentCount).toBe(3)
+    expect(counted.projects[0].cards.c1.commentCount).toBeUndefined()
+    const added = reducer(counted, { type: 'COMMENT_COUNT', projectId: 'p-mid', cardId: 'c2', change: 1 })
+    expect(added.projects[0].cards.c2.commentCount).toBe(4)
+    // A card from before counts were sent starts at 0
+    const removed = reducer(base(), { type: 'COMMENT_COUNT', projectId: 'p-mid', cardId: 'c1', change: -1 })
+    expect(removed.projects[0].cards.c1.commentCount).toBe(0)
+  })
+
+  it('COMMENT_COUNT ignores a card that is gone or in another project', () => {
+    const state = base()
+    const next = reducer(state, { type: 'COMMENT_COUNT', projectId: 'p-cc', cardId: 'c2', count: 3 })
+    expect(next.projects).toEqual(state.projects)
+  })
+
   it('LEFT_PROJECT removes the project and opens another', () => {
     expect(reducer(base(), { type: 'LEFT_PROJECT', projectId: 'p-mid' })).toMatchObject({ activeId: 'p-cc', projects: [{ id: 'p-cc' }] })
   })
@@ -479,5 +500,79 @@ describe('project members', () => {
     await act(() => sync().members.accept('t'.repeat(43)))
     expect(api.acceptInvite).toHaveBeenCalledWith('t'.repeat(43))
     expect(state().activeId).toBe('p-shared')
+  })
+})
+
+describe('comments', () => {
+  const comment = (id, body) => ({ id, cardId: 'c2', body, createdAt: '2026-12-18T07:00:00.000Z', editedAt: null, author: { email: 'mika@example.com', name: '' } })
+
+  it('lists a card\'s comments and puts their number on the card', async () => {
+    api.listComments.mockResolvedValue([comment('k1', 'Isa'), comment('k2', 'Dalawa')])
+    const { sync, active } = await setup()
+    let list
+    await act(async () => {
+      list = await sync().comments.list('p-mid', 'c2')
+    })
+    expect(api.listComments).toHaveBeenCalledWith('c2')
+    expect(list.map((c) => c.body)).toEqual(['Isa', 'Dalawa'])
+    expect(active().cards.c2.commentCount).toBe(2)
+  })
+
+  it('adds, changes and deletes, keeping the count up to date', async () => {
+    const { sync, active } = await setup()
+    api.addComment.mockResolvedValue(comment('k1', 'Bago'))
+    let added
+    await act(async () => {
+      added = await sync().comments.add('p-mid', 'c2', 'Bago')
+    })
+    expect(api.addComment).toHaveBeenCalledWith('c2', 'Bago')
+    expect(added.id).toBe('k1')
+    expect(active().cards.c2.commentCount).toBe(1)
+
+    api.editComment.mockResolvedValue({ ...comment('k1', 'Binago'), editedAt: '2026-12-18T07:05:00.000Z' })
+    let edited
+    await act(async () => {
+      edited = await sync().comments.edit('k1', 'Binago')
+    })
+    expect(api.editComment).toHaveBeenCalledWith('k1', 'Binago')
+    expect(edited.body).toBe('Binago')
+    expect(active().cards.c2.commentCount).toBe(1)
+
+    await act(() => sync().comments.remove('p-mid', 'c2', 'k1'))
+    expect(api.deleteComment).toHaveBeenCalledWith('k1')
+    expect(active().cards.c2.commentCount).toBe(0)
+  })
+
+  it('waits for a new card to be saved before commenting on it', async () => {
+    const saving = deferred()
+    api.createCard.mockReturnValue(saving.promise)
+    api.addComment.mockResolvedValue(comment('k1', 'Una'))
+    const { dispatch, sync } = await setup()
+    dispatch({ type: 'ADD_CARD', id: 'c-new', columnId: 'todo', fields: { title: 'Bago' } })
+    let adding
+    act(() => {
+      adding = sync().comments.add('p-mid', 'c-new', 'Una')
+    })
+    await settle()
+    expect(api.addComment).not.toHaveBeenCalled()
+    await act(async () => saving.resolve({ id: 'c-new', key: 'MID-4', title: 'Bago', status: 'todo', commentCount: 0 }))
+    await act(() => adding)
+    expect(api.addComment).toHaveBeenCalledWith('c-new', 'Una')
+  })
+
+  it("throws the server's reason, without a save error or a reload, and keeps the count", async () => {
+    api.addComment.mockRejectedValue(new ApiError(400, 'Walang laman ang komento'))
+    const { sync, active } = await setup()
+    await act(() => expect(sync().comments.add('p-mid', 'c2', ' ')).rejects.toThrow('Walang laman ang komento'))
+    expect(sync().error).toBeNull()
+    expect(api.listProjects).toHaveBeenCalledOnce()
+    expect(active().cards.c2.commentCount).toBeUndefined()
+  })
+
+  it('gives the same functions on every render', async () => {
+    const { sync, dispatch } = await setup()
+    const before = sync().comments
+    dispatch({ type: 'UPDATE_CARD', id: 'c1', patch: { title: 'X' } })
+    expect(sync().comments).toBe(before)
   })
 })

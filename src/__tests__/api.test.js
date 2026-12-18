@@ -59,6 +59,10 @@ describe('api', () => {
     ['logout', [], 'POST', '/api/logout', undefined],
     ['forgotPassword', ['a@b.co'], 'POST', '/api/forgot-password', { email: 'a@b.co' }],
     ['resetPassword', ['tok', 'secret12'], 'POST', '/api/reset-password', { token: 'tok', password: 'secret12' }],
+    ['listComments', ['c 1'], 'GET', '/api/cards/c%201/comments', undefined],
+    ['addComment', ['c1', 'Ayos!'], 'POST', '/api/cards/c1/comments', { body: 'Ayos!' }],
+    ['editComment', ['k1', 'Ayos na'], 'PATCH', '/api/comments/k1', { body: 'Ayos na' }],
+    ['deleteComment', ['k1'], 'DELETE', '/api/comments/k1', undefined],
   ])('%s sends %s to the right address', async (fn, args, method, url, body) => {
     fetchMock.mockResolvedValue(reply(200, {}))
     await api[fn](...args)

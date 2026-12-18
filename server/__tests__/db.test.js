@@ -31,13 +31,15 @@ const tables = (db) =>
     .all()
     .map((r) => r.name)
 const version = (db) => db.prepare('PRAGMA user_version').get().user_version
+// The version every file is brought up to
+const LATEST = 6
 
 describe('openDatabase', () => {
   it('sets up a new file with every table, without calling it an upgrade', () => {
     const onUpgrade = vi.fn()
     const db = open(path, { onUpgrade })
-    expect(tables(db)).toEqual(['cards', 'password_resets', 'project_members', 'projects', 'sessions', 'users'])
-    expect(version(db)).toBe(5)
+    expect(tables(db)).toEqual(['card_comments', 'cards', 'password_resets', 'project_members', 'projects', 'sessions', 'users'])
+    expect(version(db)).toBe(LATEST)
     expect(onUpgrade).not.toHaveBeenCalled()
   })
 
@@ -57,7 +59,7 @@ describe('openDatabase', () => {
 
     const onUpgrade = vi.fn()
     const db = open(path, { onUpgrade })
-    expect(version(db)).toBe(5)
+    expect(version(db)).toBe(LATEST)
     expect(tables(db)).toContain('project_members')
     expect(db.prepare('SELECT id, assignee FROM cards ORDER BY id').all().map((r) => [r.id, r.assignee])).toEqual([
       ['c1', ''],
@@ -79,7 +81,7 @@ describe('openDatabase', () => {
 
     const onUpgrade = vi.fn()
     const db = open(path, { onUpgrade })
-    expect(version(db)).toBe(5)
+    expect(version(db)).toBe(LATEST)
     expect(tables(db)).toContain('password_resets')
     expect(db.prepare('SELECT email FROM users').all()).toEqual([{ email: 'a@b.co' }])
     expect(db.prepare('SELECT name FROM projects').all().map((r) => r.name)).toEqual(['Kept'])
@@ -101,7 +103,7 @@ describe('openDatabase', () => {
     const onUpgrade = vi.fn()
     const db = open(path, { onUpgrade })
     expect(onUpgrade).toHaveBeenCalledWith('Added accounts. Removed 2 project(s) saved before accounts existed.')
-    expect(version(db)).toBe(5)
+    expect(version(db)).toBe(LATEST)
     expect(db.prepare('SELECT COUNT(*) AS n FROM projects').get().n).toBe(0)
     expect(db.prepare('SELECT COUNT(*) AS n FROM cards').get().n).toBe(0)
     // The new projects table has an owner column
@@ -118,9 +120,27 @@ describe('openDatabase', () => {
 
     const onUpgrade = vi.fn()
     const db = open(path, { onUpgrade })
-    expect(version(db)).toBe(5)
+    expect(version(db)).toBe(LATEST)
     expect(db.prepare('SELECT email, name FROM users').all()).toEqual([{ email: 'a@b.co', name: '' }])
     expect(db.prepare('PRAGMA table_info(project_members)').all().map((c) => c.name)).toContain('name')
+    expect(onUpgrade).not.toHaveBeenCalled()
+  })
+
+  it('adds the comments table to a file from before comments, keeping its cards', () => {
+    // A database file as the version without comments left it
+    const old = open(path)
+    old.exec('DROP TABLE card_comments; PRAGMA user_version = 5;')
+    old.prepare("INSERT INTO users (id, email, password_hash) VALUES ('u1', 'a@b.co', 'x')").run()
+    old.prepare("INSERT INTO projects (id, user_id, name, key, icon, position) VALUES ('p1', 'u1', 'Kept', 'K', 'palm', 0)").run()
+    old.prepare("INSERT INTO cards (id, project_id, key, title, status, position) VALUES ('c1', 'p1', 'K-1', 'Kept', 'todo', 0)").run()
+    old.close()
+    opened = []
+
+    const onUpgrade = vi.fn()
+    const db = open(path, { onUpgrade })
+    expect(version(db)).toBe(LATEST)
+    expect(tables(db)).toContain('card_comments')
+    expect(db.prepare('SELECT title FROM cards').all()).toEqual([{ title: 'Kept' }])
     expect(onUpgrade).not.toHaveBeenCalled()
   })
 

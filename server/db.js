@@ -34,9 +34,13 @@ export const DEFAULT_DB_PATH = fileURLToPath(new URL('./daloy.db', import.meta.u
 // and clears token_hash; from then on the project is theirs to work in too.
 // Someone invited can be assigned cards straight away.
 //
+// card_comments: what people in a project wrote on a card, oldest first.
+// Times are milliseconds since 1970; edited_at is NULL until the author
+// changes it. A comment stays when its author leaves the project.
+//
 // ON DELETE CASCADE: deleting a user deletes their sessions, reset links,
-// projects and memberships, and deleting a project deletes its cards and
-// members.
+// projects, memberships and comments; deleting a project deletes its cards
+// and members, and deleting a card deletes its comments.
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS users (
     id            TEXT PRIMARY KEY,
@@ -95,6 +99,16 @@ const SCHEMA = `
     UNIQUE (project_id, email)
   );
 
+  CREATE TABLE IF NOT EXISTS card_comments (
+    id          TEXT PRIMARY KEY,
+    card_id     TEXT NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+    user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    body        TEXT NOT NULL,
+    created_at  INTEGER NOT NULL,
+    edited_at   INTEGER
+  );
+
+  CREATE INDEX IF NOT EXISTS comments_by_card ON card_comments (card_id, created_at);
   CREATE INDEX IF NOT EXISTS projects_by_user ON projects (user_id, position);
   CREATE INDEX IF NOT EXISTS members_by_user ON project_members (user_id);
   CREATE INDEX IF NOT EXISTS cards_by_column ON cards (project_id, status, position);
@@ -111,7 +125,8 @@ const SCHEMA = `
 //   4: project members. A card's assignee must now be someone in the project,
 //      so typed-in names from before are cleared
 //   5: names: users.name and project_members.name (new columns, '' at first)
-const VERSION = 5
+//   6: comments on cards (a new table; nothing else changes)
+const VERSION = 6
 
 // Adds a column to a table from an older file, unless it is already there
 function addColumn(db, table, column, definition) {

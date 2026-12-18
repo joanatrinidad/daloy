@@ -787,6 +787,41 @@ input, select, textarea { font: inherit; color: inherit; }
   .member-actions { margin-left: 40px; }
 }
 
+/* ---------- comments: under a card's details, and their count on the card ---------- */
+.comment-count {
+  display: inline-flex; align-items: center; gap: 3px; flex: none;
+  font-size: 0.72rem; font-weight: 500; color: var(--text-faint); font-variant-numeric: tabular-nums;
+}
+.comments { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--table-line); }
+.comments-title {
+  display: flex; align-items: center; gap: 8px; margin: 0 0 12px;
+  font-size: 0.75rem; font-weight: 600; color: var(--text-muted);
+}
+.comments-count {
+  padding: 0 7px; border-radius: 999px; background: var(--hover);
+  font-size: 0.72rem; font-weight: 600; font-variant-numeric: tabular-nums;
+}
+.comments-note { font-size: 0.875rem; margin-bottom: 12px; }
+.comment-list { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.comment { display: flex; align-items: flex-start; gap: 10px; }
+.comment > .avatar { margin-top: 1px; }
+.comment-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.comment-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; font-size: 0.8rem; color: var(--text-faint); }
+.comment-author { font-size: 0.875rem; font-weight: 600; color: var(--text); }
+.comment-body { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.9rem; line-height: 1.5; }
+.comment-actions { display: flex; gap: 4px; margin-left: -10px; }
+.comment-box { display: flex; flex-direction: column; gap: 6px; }
+.comment-box textarea {
+  width: 100%; min-width: 0; padding: 8px 12px; border: 1px solid var(--border-strong); border-radius: 8px;
+  background: var(--input-bg); color: var(--text); outline: 0; resize: vertical;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.comment-box textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.comment-box textarea[aria-invalid='true'] { border-color: var(--danger); }
+.comment-box-foot { display: flex; align-items: center; gap: 6px; }
+.comment-box-foot small { font-size: 0.75rem; }
+.comments > .error { margin-bottom: 10px; font-size: 0.85rem; }
+
 /* ---------- drawn project icons: same ink and thatch as the scenery ---------- */
 .picon { display: block; flex: none; overflow: visible; }
 .picon .pi-line, .picon .pi-bold, .picon .pi-fill {

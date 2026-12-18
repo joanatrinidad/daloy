@@ -22,6 +22,30 @@ export function formatDue(str, long = false) {
   return d.toLocaleDateString(LOCALE, opts)
 }
 
+const MINUTE = 60 * 1000
+const HOUR = 60 * MINUTE
+
+// When something was written, from an ISO date: "ngayon lang",
+// "5 minuto ang nakalipas", "3 oras ang nakalipas", "kahapon", then the
+// date and time: "Dis 10, 3:05 PM" ("Dis 10, 2025, 3:05 PM" in another year)
+export function formatWhen(iso, now = new Date()) {
+  const d = new Date(iso)
+  const ago = now - d
+  if (ago < MINUTE) return 'ngayon lang'
+  const relative = new Intl.RelativeTimeFormat(LOCALE, { numeric: 'auto' })
+  if (ago < HOUR) return relative.format(-Math.floor(ago / MINUTE), 'minute')
+  if (toISO(d) === toISO(now)) return relative.format(-Math.floor(ago / HOUR), 'hour')
+  const yesterday = new Date(now)
+  yesterday.setDate(now.getDate() - 1)
+  if (toISO(d) === toISO(yesterday)) return relative.format(-1, 'day')
+  const opts = { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }
+  if (d.getFullYear() !== now.getFullYear()) opts.year = 'numeric'
+  return d.toLocaleString(LOCALE, opts)
+}
+
+// The full date and time, for a tooltip: "Disyembre 18, 2026 nang 3:50 PM"
+export const formatFullTime = (iso) => new Date(iso).toLocaleString(LOCALE, { dateStyle: 'long', timeStyle: 'short' })
+
 // 'overdue' | 'today' | 'soon' (within 2 days) | ''
 export function dueState(str) {
   if (!str) return ''

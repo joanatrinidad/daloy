@@ -4,7 +4,7 @@
 // (curl, Postman, a bug in the app). Each parse* function returns only the
 // fields it knows, cleaned up, or throws a 400 Bad Request explaining why.
 
-import { EMAIL_PATTERN, PRIORITIES, STATUSES, TYPES } from '../src/constants.js'
+import { EMAIL_PATTERN, MAX_COMMENT_LENGTH, PRIORITIES, STATUSES, TYPES } from '../src/constants.js'
 import { HttpError } from './errors.js'
 
 const STATUS_IDS = STATUSES.map((s) => s.id)
@@ -192,6 +192,16 @@ export const parseNewCard = (body) => pick(body, { ...CARD_RULES, id }, ['title'
 
 // PATCH /api/cards/:id
 export const parseCardPatch = (body) => pick(body, CARD_RULES)
+
+// POST /api/cards/:id/comments and PATCH /api/comments/:id: body { body }.
+// Line breaks inside are kept; blank lines and spaces at either end are not.
+export function parseComment(body) {
+  if (!isObject(body)) throw bad('Request body must be a JSON object')
+  if (typeof body.body !== 'string' || !body.body.trim()) throw bad('Walang laman ang komento')
+  const v = body.body.trim()
+  if (v.length > MAX_COMMENT_LENGTH) throw bad(`Hanggang ${MAX_COMMENT_LENGTH} character lang ang komento`)
+  return { body: v }
+}
 
 // POST /api/import
 // Body: { projects: [...] }, every project in the shape the React app keeps
