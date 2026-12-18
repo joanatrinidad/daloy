@@ -1,9 +1,11 @@
 import { useEffect, useId, useState } from 'react'
+import Comments from './Comments'
 import { EMAIL_PATTERN } from './constants'
 import ProjectIcon, { PROJECT_ICONS, iconLabel } from './ProjectIcons'
 import { PRIORITIES, STATUSES, TYPES, deriveKey } from './store'
 import {
   Avatar,
+  ConfirmButton,
   PriorityIcon,
   TypeIcon,
   memberNote,
@@ -138,7 +140,9 @@ const INVITE_OPTION = '+invite'
 
 // people: the project's members (see server/board.js). canInvite: whether
 // the user owns the project; onInvite(email) is then called to invite.
-export function IssueModal({ project, card, status, people, canInvite = false, onInvite, onSave, onDelete, onClose }) {
+// comments: what Comments needs to show a saved card's comments
+// ({ actions, me, canModerate }); without it there are none.
+export function IssueModal({ project, card, status, people, canInvite = false, onInvite, comments, onSave, onDelete, onClose }) {
   const editing = Boolean(card)
   const [inviting, setInviting] = useState(false)
   const [form, setForm] = useState(() => ({
@@ -296,6 +300,7 @@ export function IssueModal({ project, card, status, people, canInvite = false, o
           </button>
         </div>
       </form>
+      {editing && comments && <Comments cardId={card.id} people={people} {...comments} />}
     </Modal>
   )
 }
@@ -431,35 +436,6 @@ export function AccountModal({ user, onSave, onClose }) {
         </div>
       </form>
     </Modal>
-  )
-}
-
-// A button that asks first: the first click arms it, the second runs
-// action(), which returns a promise. Errors go to onError.
-function ConfirmButton({ label, confirmLabel, action, onError, className = '' }) {
-  const [armed, setArmed] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const run = async () => {
-    if (!armed) return setArmed(true)
-    setBusy(true)
-    try {
-      await action()
-    } catch (err) {
-      onError(err.message)
-      setBusy(false)
-      setArmed(false)
-    }
-  }
-  return (
-    <button
-      type="button"
-      className={`btn small ${armed ? 'danger' : `ghost danger-text ${className}`}`}
-      disabled={busy}
-      onClick={run}
-      onBlur={() => !busy && setArmed(false)}
-    >
-      {busy ? 'Sandali…' : armed ? confirmLabel : label}
-    </button>
   )
 }
 

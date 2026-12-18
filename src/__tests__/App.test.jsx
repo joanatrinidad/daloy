@@ -2,7 +2,7 @@
 // The whole app with the server mocked: logging in and out, what someone sees
 // while the board loads, when the server is off, after a failed save, and
 // with a board saved in the browser.
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
@@ -38,6 +38,10 @@ vi.mock('../api', async (importOriginal) => {
       removeMember: fn(),
       checkInvite: fn(),
       acceptInvite: fn(),
+      listComments: fn(),
+      addComment: fn(),
+      editComment: fn(),
+      deleteComment: fn(),
     },
   }
 })
@@ -53,6 +57,7 @@ beforeEach(() => {
   localStorage.clear()
   api.me.mockResolvedValue({ user: JOANA })
   api.listProjects.mockResolvedValue([midnight(), candy()])
+  api.listComments.mockResolvedValue([])
 })
 
 afterEach(cleanup)
@@ -379,6 +384,43 @@ describe('assigning cards to project members', () => {
     await userEvent.setup().click(screen.getByRole('tab', { name: 'Listahan' }))
     expect(screen.getByText('Joana Trinidad', { selector: '.assignee-name' })).toBeTruthy()
     expect(screen.queryByText('joana@example.com', { selector: '.assignee-name' })).toBeNull()
+  })
+})
+
+describe('comments on a card', () => {
+  it('shows them in the card window, posts one, and counts it on the board', async () => {
+    api.listComments.mockResolvedValue([
+      { id: 'k1', cardId: 'c2', body: 'Sino ang susulat nito?', createdAt: new Date().toISOString(), editedAt: null, author: { email: 'mika@example.com', name: '' } },
+    ])
+    api.addComment.mockResolvedValue({
+      id: 'k2', cardId: 'c2', body: 'Ako na.', createdAt: new Date().toISOString(), editedAt: null, author: { email: 'joana@example.com', name: 'Joana Trinidad' },
+    })
+    render(<App />)
+    const user = userEvent.setup()
+    await screen.findByRole('heading', { name: 'Midnight Plans' })
+    await user.click(screen.getByRole('button', { name: /^MID-2 / }))
+
+    await screen.findByText('Sino ang susulat nito?')
+    expect(api.listComments).toHaveBeenCalledWith('c2')
+    expect(within(screen.getByRole('region', { name: /^Mga komento/ })).getByText('Mika Santos')).toBeTruthy()
+    await user.type(screen.getByRole('textbox', { name: 'Bagong komento' }), 'Ako na.')
+    await user.click(screen.getByRole('button', { name: 'Magkomento' }))
+    await screen.findByText('Ako na.')
+    expect(api.addComment).toHaveBeenCalledWith('c2', 'Ako na.')
+
+    // Posting doesn't save the card or close the window
+    expect(api.updateCard).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: 'Isara' }))
+    expect(screen.getByRole('button', { name: /^MID-2 .* 2 komento\./ })).toBeTruthy()
+    expect(screen.getByTitle('2 komento')).toBeTruthy()
+  })
+
+  it('has none for a card that is still being made', async () => {
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Midnight Plans' })
+    await userEvent.setup().click(newIssueButton())
+    expect(screen.queryByRole('heading', { name: /Mga komento/ })).toBeNull()
+    expect(api.listComments).not.toHaveBeenCalled()
   })
 })
 

@@ -76,6 +76,10 @@ describe('without logging in', () => {
     ['POST', '/invites/accept', { token: 'x'.repeat(43) }],
     ['PATCH', '/me', { name: 'X' }],
     ['PATCH', '/projects/p1/members/m1', { name: 'X' }],
+    ['GET', '/cards/c1/comments'],
+    ['POST', '/cards/c1/comments', { body: 'X' }],
+    ['PATCH', '/comments/k1', { body: 'X' }],
+    ['DELETE', '/comments/k1'],
   ])('answers 401 to %s %s', async (method, path, body) => {
     expect(await browser()(method, path, body)).toMatchObject({ status: 401, body: { error: 'Mag-log in muna' } })
   })
@@ -565,6 +569,84 @@ describe('with a logged-in user', () => {
     it('answers 404 to inviting into a project that is not yours to see', async () => {
       const other = await signedUp('mika@example.com')
       expect((await other('POST', `/projects/${mid.id}/members`, { email: 'x@example.com' })).status).toBe(404)
+    })
+  })
+
+  describe('comments', () => {
+    let cardId
+    let mika
+
+    // Mika joins Midnight Plans, whose first card gets the comments
+    beforeEach(async () => {
+      cardId = (await projects())[0].columns[0].cardIds[0]
+      await call('POST', `/projects/${mid.id}/members`, { email: 'mika@example.com' })
+      await vi.waitFor(() => expect(mailer.sendProjectInvite).toHaveBeenCalledOnce())
+      const token = mailer.sendProjectInvite.mock.calls[0][0].link.split('#invite=')[1]
+      mika = await signedUp('mika@example.com')
+      await mika('POST', '/invites/accept', { token })
+    })
+
+    it('adds a comment with 201, lists it, and counts it on the card', async () => {
+      const added = await mika('POST', `/cards/${cardId}/comments`, { body: '  Tapos na ang draft.\nPaki-check. ' })
+      expect(added).toMatchObject({
+        status: 201,
+        body: {
+          cardId,
+          body: 'Tapos na ang draft.\nPaki-check.',
+          editedAt: null,
+          author: { email: 'mika@example.com', name: '' },
+        },
+      })
+      expect(new Date(added.body.createdAt).toISOString()).toBe(added.body.createdAt)
+
+      expect(await call('GET', `/cards/${cardId}/comments`)).toMatchObject({ status: 200, body: [added.body] })
+      expect((await projects())[0].cards[cardId].commentCount).toBe(1)
+    })
+
+    it('lets the author change their comment, and nobody else', async () => {
+      const { id } = (await mika('POST', `/cards/${cardId}/comments`, { body: 'Typo' })).body
+      expect(await call('PATCH', `/comments/${id}`, { body: 'Hindi akin' })).toMatchObject({
+        status: 403,
+        body: { error: 'Ang sumulat lang ng komento ang makakapagbago nito' },
+      })
+      const changed = await mika('PATCH', `/comments/${id}`, { body: 'Ayos na' })
+      expect(changed).toMatchObject({ status: 200, body: { id, body: 'Ayos na', editedAt: expect.any(String) } })
+    })
+
+    it("lets the owner delete a member's comment, but not a member the owner's", async () => {
+      const mine = (await call('POST', `/cards/${cardId}/comments`, { body: 'Sa may-ari' })).body
+      const theirs = (await mika('POST', `/cards/${cardId}/comments`, { body: 'Kay Mika' })).body
+      expect(await mika('DELETE', `/comments/${mine.id}`)).toMatchObject({
+        status: 403,
+        body: { error: 'Ang sumulat ng komento o ang may-ari ng proyekto lang ang makakapagbura nito' },
+      })
+      expect(await call('DELETE', `/comments/${theirs.id}`)).toMatchObject({ status: 204, body: null })
+      expect((await call('DELETE', `/comments/${theirs.id}`)).status).toBe(404)
+      expect((await call('GET', `/cards/${cardId}/comments`)).body.map((c) => c.body)).toEqual(['Sa may-ari'])
+    })
+
+    it('answers 400 for an empty comment, and saves nothing', async () => {
+      expect(await call('POST', `/cards/${cardId}/comments`, { body: '  ' })).toMatchObject({
+        status: 400,
+        body: { error: 'Walang laman ang komento' },
+      })
+      expect((await call('GET', `/cards/${cardId}/comments`)).body).toEqual([])
+    })
+
+    it("answers 404 to someone outside the project, as if the card and comment weren't there", async () => {
+      const { id } = (await call('POST', `/cards/${cardId}/comments`, { body: 'Sa amin lang' })).body
+      const other = await signedUp('someone@example.com')
+      for (const [method, path, body] of [
+        ['GET', `/cards/${cardId}/comments`],
+        ['POST', `/cards/${cardId}/comments`, { body: 'Sneaky' }],
+        ['PATCH', `/comments/${id}`, { body: 'Sneaky' }],
+        ['DELETE', `/comments/${id}`],
+      ]) {
+        expect((await other(method, path, body)).status).toBe(404)
+      }
+      expect(await other('GET', `/cards/${cardId}/comments`)).toMatchObject({ body: { error: 'Hindi nahanap ang card' } })
+      expect(await other('DELETE', `/comments/${id}`)).toMatchObject({ body: { error: 'Hindi nahanap ang komento' } })
+      expect((await call('GET', `/cards/${cardId}/comments`)).body.map((c) => c.body)).toEqual(['Sa amin lang'])
     })
   })
 

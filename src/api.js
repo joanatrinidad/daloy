@@ -65,6 +65,16 @@ export const api = {
   updateCard: (id, patch) => request('PATCH', `/cards/${at(id)}`, patch),
   deleteCard: (id) => request('DELETE', `/cards/${at(id)}`),
 
+  // A card's comments, oldest first. Each is
+  // { id, cardId, body, createdAt, editedAt, author: { email, name } }.
+  // addComment and editComment answer with the comment.
+  listComments: (cardId) => request('GET', `/cards/${at(cardId)}/comments`),
+  addComment: (cardId, body) => request('POST', `/cards/${at(cardId)}/comments`, { body }),
+  // Only the author may change a comment; the author or the project's owner
+  // may delete it
+  editComment: (id, body) => request('PATCH', `/comments/${at(id)}`, { body }),
+  deleteComment: (id) => request('DELETE', `/comments/${at(id)}`),
+
   importProjects: (projects) => request('POST', '/import', { projects }),
 
   // Project members (owner only, except leaving). inviteMember and

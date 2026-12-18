@@ -9,11 +9,11 @@ import { midnight } from './fixtures'
 
 afterEach(cleanup)
 
-function renderBoard() {
+function renderBoard(project = midnight()) {
   const dispatch = vi.fn()
   render(
     <Board
-      project={midnight()}
+      project={project}
       matches={() => true}
       filtered={false}
       dispatch={dispatch}
@@ -58,5 +58,16 @@ describe('Board', () => {
     const card = screen.getByRole('button', { name: /^MID-1 / })
     fireEvent.keyDown(card, { code: 'Enter', key: 'Enter' })
     expect(dispatch).not.toHaveBeenCalled()
+  })
+
+  it('shows how many comments a card has, and nothing for none', () => {
+    const project = midnight()
+    project.cards.c1.commentCount = 3
+    project.cards.c2.commentCount = 0
+    renderBoard(project)
+    expect(screen.getByRole('button', { name: /^MID-1 .*\. 3 komento\. Pindutin/ })).toBeTruthy()
+    expect(screen.getByTitle('3 komento').textContent).toBe('3')
+    expect(screen.getByRole('button', { name: /^MID-2 / }).getAttribute('aria-label')).not.toMatch('komento')
+    expect(screen.queryByTitle('0 komento')).toBeNull()
   })
 })

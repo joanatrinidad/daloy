@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { arrayMove } from '@dnd-kit/sortable'
 import { api } from './api'
 import { EMOJI_TO_ICON } from './ProjectIcons'
@@ -202,6 +202,17 @@ export function reducer(state, action) {
           return { ...p, cards, members: p.members.filter((m) => m.id !== action.memberId) }
         }),
       }
+    // How many comments a card has: count sets it, change adds to it
+    case 'COMMENT_COUNT':
+      return {
+        ...state,
+        projects: state.projects.map((p) => {
+          const card = p.id === action.projectId && p.cards[action.cardId]
+          if (!card) return p
+          const commentCount = action.count ?? Math.max(0, (card.commentCount ?? 0) + action.change)
+          return { ...p, cards: { ...p.cards, [card.id]: { ...card, commentCount } } }
+        }),
+      }
     // The user left a project: it's no longer theirs to see
     case 'LEFT_PROJECT':
       return withActive(
@@ -336,9 +347,10 @@ export function readLocalBoard() {
 //               error, retry, clearError,
 //               localBoard, copyLocalBoard, skipLocalBoard,
 //               members: { invite, rename, resend, remove, leave, accept },
+//               comments: { list, add, edit, remove },
 //               refresh }
-//             The members functions return a promise that rejects with the
-//             server's reason when it says no.
+//             The members and comments functions return a promise that
+//             rejects with the server's reason when it says no.
 //
 // If a save fails, the error is shown and the board is reloaded from the
 // server, so the screen never shows changes that weren't saved.
@@ -515,6 +527,48 @@ export function useProjects({ onSessionEnded = () => {} } = {}) {
       }),
   }
 
+  // A card's comments, which aren't part of the board: they are fetched when
+  // the card is opened. Each waits for the saves already queued, so a card
+  // made a moment ago is on the server before it gets a comment, and keeps
+  // the card's comment count on the board up to date. The same functions on
+  // every render, so the card window can load comments in an effect.
+  const comments = useMemo(
+    () => ({
+      // Answers the comments, oldest first
+      list: async (projectId, cardId) => {
+        let list
+        await ask(async () => {
+          list = await api.listComments(cardId)
+          return { type: 'COMMENT_COUNT', projectId, cardId, count: list.length }
+        })
+        return list
+      },
+      // Answers the new comment
+      add: async (projectId, cardId, body) => {
+        let comment
+        await ask(async () => {
+          comment = await api.addComment(cardId, body)
+          return { type: 'COMMENT_COUNT', projectId, cardId, change: 1 }
+        })
+        return comment
+      },
+      // Answers the changed comment
+      edit: async (commentId, body) => {
+        let comment
+        await ask(async () => {
+          comment = await api.editComment(commentId, body)
+        })
+        return comment
+      },
+      remove: (projectId, cardId, commentId) =>
+        ask(async () => {
+          await api.deleteComment(commentId)
+          return { type: 'COMMENT_COUNT', projectId, cardId, change: -1 }
+        }),
+    }),
+    [ask],
+  )
+
   const sync = {
     status,
     offlineReason,
@@ -525,6 +579,7 @@ export function useProjects({ onSessionEnded = () => {} } = {}) {
     copyLocalBoard,
     skipLocalBoard: remember,
     members,
+    comments,
     // Loads the board again after the queued saves, e.g. so a new name of
     // the user shows in every project. Rejects if it couldn't.
     refresh: () => ask(async () => ({ type: 'LOADED', projects: await api.listProjects() })),

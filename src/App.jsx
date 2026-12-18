@@ -254,6 +254,21 @@ function Workspace({
     await sync.refresh()
   }
 
+  // For the comments in the card window. The same functions while the same
+  // project is open, so the comments are fetched once per card opened.
+  const projectId = project?.id
+  const commentStore = sync.comments
+  const commentActions = useMemo(
+    () =>
+      projectId && {
+        list: (cardId) => commentStore.list(projectId, cardId),
+        add: (cardId, body) => commentStore.add(projectId, cardId, body),
+        edit: (commentId, body) => commentStore.edit(commentId, body),
+        remove: (cardId, commentId) => commentStore.remove(projectId, cardId, commentId),
+      },
+    [projectId, commentStore],
+  )
+
   const memberActions = project && {
     invite: (email, name) => sync.members.invite(project.id, email, name),
     rename: (memberId, name) => sync.members.rename(project.id, memberId, name),
@@ -533,6 +548,7 @@ function Workspace({
           people={members}
           canInvite={owner}
           onInvite={invite}
+          comments={{ actions: commentActions, me: user.email, canModerate: owner }}
           onClose={() => setModal(null)}
           onSave={({ status, ...fields }) => {
             if (modal.cardId) dispatch({ type: 'UPDATE_CARD', id: modal.cardId, patch: { ...fields, status } })

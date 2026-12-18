@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { dueState, formatDue } from './dates'
 
 // "daloy" written in Baybayin (da · lo · y + virama), shown as plain text
@@ -196,6 +197,49 @@ export function DueChip({ date, done = false }) {
       <CalendarIcon size={13} />
       {formatDue(date)}
     </span>
+  )
+}
+
+export function CommentIcon({ size = 14 }) {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <path
+        d="M3 3.5h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H7l-3 2.5v-2.5H3a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+        fill="none"
+      />
+    </svg>
+  )
+}
+
+// A button that asks first: the first click arms it, the second runs
+// action(), which returns a promise. Errors go to onError.
+export function ConfirmButton({ label, confirmLabel, action, onError, className = '' }) {
+  const [armed, setArmed] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const run = async () => {
+    if (!armed) return setArmed(true)
+    setBusy(true)
+    try {
+      await action()
+    } catch (err) {
+      onError(err.message)
+      setBusy(false)
+      setArmed(false)
+    }
+  }
+  return (
+    <button
+      type="button"
+      className={`btn small ${armed ? 'danger' : `ghost danger-text ${className}`}`}
+      disabled={busy}
+      onClick={run}
+      onBlur={() => !busy && setArmed(false)}
+    >
+      {busy ? 'Sandali…' : armed ? confirmLabel : label}
+    </button>
   )
 }
 
