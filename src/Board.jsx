@@ -19,7 +19,7 @@ import {
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import QuickAdd from './QuickAdd'
-import { Avatar, CommentIcon, DueChip, Label, PriorityIcon, TypeIcon, nameFor, statusLabel } from './ui'
+import { Avatar, CommentIcon, DueChip, Label, PriorityIcon, TrashIcon, TypeIcon, nameFor, statusLabel } from './ui'
 
 // Phones show one column at a time with status tabs above it; a card dropped on a tab moves there
 const TAB = 'tab:'
@@ -79,16 +79,7 @@ function DeleteButton({ card, onDelete }) {
         else setArmed(true)
       }}
     >
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-        <path
-          d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.2c.1.7.6 1.3 1.4 1.3h3c.8 0 1.3-.6 1.4-1.3l.6-8.2M7 7v4.5M9 7v4.5"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          fill="none"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
+      <TrashIcon />
       {armed && <span>Burahin?</span>}
     </button>
   )

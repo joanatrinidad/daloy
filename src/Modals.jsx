@@ -5,8 +5,10 @@ import ProjectIcon, { PROJECT_ICONS, iconLabel } from './ProjectIcons'
 import { PRIORITIES, STATUSES, TYPES, deriveKey } from './store'
 import {
   Avatar,
+  CloseIcon,
   ConfirmButton,
   PriorityIcon,
+  TrashIcon,
   TypeIcon,
   memberNote,
   nameFor,
@@ -17,10 +19,20 @@ import {
   typeLabel,
 } from './ui'
 
+// True while Escape is closing an open dropdown's list: our styled <select>
+// passes the key on to the page, where the browser's own list never did.
+function inOpenSelect(target) {
+  try {
+    return Boolean(target?.closest?.('select')?.matches(':open'))
+  } catch {
+    return false // a browser that doesn't know :open has no such list
+  }
+}
+
 function Modal({ title, onClose, children, wide = false }) {
   const titleId = useId()
   useEffect(() => {
-    const onKey = (e) => e.key === 'Escape' && onClose()
+    const onKey = (e) => e.key === 'Escape' && !inOpenSelect(e.target) && onClose()
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
@@ -37,6 +49,21 @@ function Modal({ title, onClose, children, wide = false }) {
         {children}
       </div>
     </div>
+  )
+}
+
+// The red "Oo, burahin…" button with a ✕ at its end that backs out. Two
+// buttons in one pill, since a button can't hold another button.
+function ConfirmDelete({ label, onConfirm, onCancel }) {
+  return (
+    <span className="split-btn danger">
+      <button type="button" className="split-main" onClick={onConfirm}>
+        {label}
+      </button>
+      <button type="button" className="split-close" aria-label="Huwag burahin" title="Huwag burahin" onClick={onCancel}>
+        <CloseIcon size={16} />
+      </button>
+    </span>
   )
 }
 
@@ -283,12 +310,16 @@ export function IssueModal({ project, card, status, people, canInvite = false, o
         <div className="modal-foot">
           {editing &&
             (confirmDelete ? (
-              <button type="button" className="btn danger" onClick={onDelete}>
-                Oo, burahin ang {card.key}
-              </button>
+              <ConfirmDelete label={`Oo, burahin ang ${card.key}`} onConfirm={onDelete} onCancel={() => setConfirmDelete(false)} />
             ) : (
-              <button type="button" className="btn ghost danger-text" onClick={() => setConfirmDelete(true)}>
-                Burahin
+              <button
+                type="button"
+                className="icon-btn danger-text"
+                aria-label={`Burahin ang ${card.key}: ${card.title}`}
+                title={`Burahin ang “${card.title}”`}
+                onClick={() => setConfirmDelete(true)}
+              >
+                <TrashIcon size={18} />
               </button>
             ))}
           <span className="spacer" />
@@ -367,9 +398,11 @@ export function ProjectModal({ project, takenKeys, onSave, onDelete, onClose }) 
         <div className="modal-foot">
           {editing &&
             (confirmDelete ? (
-              <button type="button" className="btn danger" onClick={onDelete}>
-                Oo, burahin ang proyekto at lahat ng gawain nito
-              </button>
+              <ConfirmDelete
+                label="Oo, burahin ang proyekto at lahat ng gawain nito"
+                onConfirm={onDelete}
+                onCancel={() => setConfirmDelete(false)}
+              />
             ) : (
               <button type="button" className="btn ghost danger-text" onClick={() => setConfirmDelete(true)}>
                 Burahin ang proyekto

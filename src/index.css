@@ -59,6 +59,8 @@
   --shadow-lg: 0 24px 60px -12px rgba(0, 0, 0, 0.6);
   --backdrop: rgba(4, 9, 18, 0.6);
   --focus: #d4b26a;
+  /* the ˅ on dropdowns, in --text (an image can't read a colour token) */
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23eee9dc' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   /* bahay kubo scene behind the board */
   --scene-ink: #d4b26a;
   --scene-thatch: #1b2b45;
@@ -121,6 +123,7 @@
   --shadow-lg: 0 24px 48px -12px rgba(60, 40, 10, 0.25);
   --backdrop: rgba(31, 42, 46, 0.35);
   --focus: #23395b;
+  --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%231f2a2e' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   --scene-ink: #23395b;
   --scene-thatch: #efe4cc;
   --scene-hill: #ebe1cc;
@@ -148,8 +151,26 @@ input, select, textarea { font: inherit; color: inherit; }
 .spacer { flex: 1; }
 .muted { color: var(--text-faint); font-style: normal; font-weight: 500; }
 
+/* The app's one tooltip (Tooltips.jsx): the theme's colours, reversed */
+.tooltip {
+  position: fixed; top: 0; left: 0; z-index: 40; max-width: min(280px, calc(100vw - 12px));
+  padding: 6px 10px; border-radius: 8px;
+  background: var(--text); color: var(--bg-base); box-shadow: var(--shadow-md);
+  font-size: 0.8rem; font-weight: 500; line-height: 1.35; overflow-wrap: anywhere;
+  pointer-events: none; animation: tip-in 0.12s ease-out;
+}
+.tooltip::after {
+  content: ''; position: absolute; left: var(--arrow-x, 50%); width: 8px; height: 8px;
+  background: inherit; border-radius: 1px; transform: translateX(-50%) rotate(45deg);
+}
+.tooltip[data-place='above']::after { bottom: -4px; }
+.tooltip[data-place='below']::after { top: -4px; }
+.tooltip[data-place='below'] { animation-name: tip-in-below; }
+@keyframes tip-in { from { opacity: 0; transform: translateY(3px); } }
+@keyframes tip-in-below { from { opacity: 0; transform: translateY(-3px); } }
+
 @media (prefers-reduced-motion: reduce) {
-  .popover, .modal, .backdrop { animation: none !important; }
+  .popover, .modal, .backdrop, .tooltip { animation: none !important; }
   .sidebar, .card, .progress-fill { transition: none !important; }
 }
 
@@ -319,6 +340,19 @@ input, select, textarea { font: inherit; color: inherit; }
 .btn.danger { background: var(--danger); color: #fff; }
 .btn.danger:hover { filter: brightness(1.08); }
 .danger-text { color: var(--danger-text) !important; }
+/* One pill holding two buttons: the action, and a ✕ at its end */
+.split-btn {
+  display: inline-flex; align-items: stretch; border: 1px solid transparent;
+  border-radius: var(--radius); overflow: hidden;
+}
+.split-btn.danger { background: var(--danger); color: #fff; }
+.split-btn button {
+  border: 0; background: transparent; color: inherit; font-weight: 600; font-size: 0.875rem;
+  transition: background 0.15s;
+}
+.split-btn button:hover { background: rgba(255, 255, 255, 0.14); }
+.split-btn .split-main { flex: 1 1 auto; padding: 7px 6px 7px 14px; }
+.split-btn .split-close { display: grid; place-items: center; padding: 0 10px 0 6px; }
 .icon-btn {
   display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 8px;
   background: transparent; color: var(--text-muted); font-weight: 600;
@@ -731,6 +765,39 @@ input, select, textarea { font: inherit; color: inherit; }
   width: 100%; min-width: 0; padding: 9px 12px; border: 1px solid var(--border-strong); border-radius: 8px;
   background: var(--input-bg); color: var(--text); outline: 0; transition: border-color 0.15s, box-shadow 0.15s;
 }
+/* Our own ▾, drawn in the theme's colour and kept off the edge: the
+   browser's arrow ignores padding and sits flush against the border */
+.field select {
+  appearance: none; padding-right: 34px; text-overflow: ellipsis; cursor: pointer;
+  background-image: var(--select-arrow); background-repeat: no-repeat;
+  background-position: right 14px center; background-size: 10px 6px;
+}
+/* The open list, styled like our .popover menus. Only browsers with
+   customizable <select> (Chrome and Edge 135+) do this; others keep their
+   own list, and the closed box above looks the same either way. */
+@supports (appearance: base-select) {
+  .field select, .field select::picker(select) { appearance: base-select; }
+  .field select::picker-icon { display: none; } /* we draw our own ˅ */
+  /* keep a long choice on one line, cut off before the ˅ (the text sits in a
+     box of the browser's that CSS can't reach, so there's no … here) */
+  .field select { white-space: nowrap; overflow: clip; overflow-clip-margin: content-box; }
+  .field select::picker(select) {
+    margin-block: 6px; padding: 6px; max-height: min(320px, 50vh);
+    color: var(--text); background: var(--paper);
+    border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--shadow-lg);
+  }
+  .field select:open::picker(select) { animation: pop-in 0.14s ease-out; }
+  .field select option {
+    display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 7px;
+    font-weight: 500; color: var(--text); cursor: pointer;
+  }
+  .field select option:hover, .field select option:focus-visible { background: var(--hover); outline: 0; }
+  .field select option:checked { background: var(--accent-soft); font-weight: 600; }
+  .field select option::checkmark { order: 1; margin-left: auto; content: '✓'; color: var(--accent-text); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .field select:open::picker(select) { animation: none; }
+}
 .field input:focus, .field select:focus, .field textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .field input:disabled { background: var(--hover); color: var(--text-muted); border-style: dashed; }
 .field textarea { resize: vertical; }
@@ -980,7 +1047,7 @@ input, select, textarea { font: inherit; color: inherit; }
   .st-name { font-size: calc(0.82rem * var(--display-scale)); letter-spacing: -0.01em; }
   .backdrop { padding: 10px; }
   .modal { padding: 18px 16px 16px; border-radius: 14px; }
-  .modal-foot .btn { flex: 1 1 auto; }
+  .modal-foot .btn, .modal-foot .split-btn { flex: 1 1 auto; }
   .modal-foot .spacer { display: none; }
 }
 

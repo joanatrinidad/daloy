@@ -387,6 +387,39 @@ describe('assigning cards to project members', () => {
   })
 })
 
+describe('deleting from the card window', () => {
+  it('names the card on the trash icon, and asks before deleting', async () => {
+    render(<App />)
+    const user = userEvent.setup()
+    await screen.findByRole('heading', { name: 'Midnight Plans' })
+    await user.click(screen.getByRole('button', { name: /^MID-2 / }))
+
+    const trash = screen.getByRole('button', { name: 'Burahin ang MID-2: Write release notes' })
+    expect(trash.title).toBe('Burahin ang “Write release notes”')
+    await user.click(trash)
+    expect(api.deleteCard).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Oo, burahin ang MID-2' }))
+    await waitFor(() => expect(api.deleteCard).toHaveBeenCalledWith('c2'))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('backs out of the delete with the close icon', async () => {
+    render(<App />)
+    const user = userEvent.setup()
+    await screen.findByRole('heading', { name: 'Midnight Plans' })
+    await user.click(screen.getByRole('button', { name: /^MID-2 / }))
+
+    await user.click(screen.getByRole('button', { name: 'Burahin ang MID-2: Write release notes' }))
+    await user.click(screen.getByRole('button', { name: 'Huwag burahin' }))
+
+    expect(screen.queryByRole('button', { name: 'Oo, burahin ang MID-2' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Burahin ang MID-2: Write release notes' })).toBeTruthy()
+    expect(api.deleteCard).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeTruthy()
+  })
+})
+
 describe('comments on a card', () => {
   it('shows them in the card window, posts one, and counts it on the board', async () => {
     api.listComments.mockResolvedValue([
