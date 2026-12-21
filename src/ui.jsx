@@ -214,6 +214,29 @@ export function CommentIcon({ size = 14 }) {
   )
 }
 
+export function TrashIcon({ size = 14 }) {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <path
+        d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.2c.1.7.6 1.3 1.4 1.3h3c.8 0 1.3-.6 1.4-1.3l.6-8.2M7 7v4.5M9 7v4.5"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        fill="none"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+export function CloseIcon({ size = 14 }) {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.8" fill="none" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 // A button that asks first: the first click arms it, the second runs
 // action(), which returns a promise. Errors go to onError.
 export function ConfirmButton({ label, confirmLabel, action, onError, className = '' }) {
