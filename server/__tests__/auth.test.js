@@ -63,7 +63,7 @@ describe('users and sessions', () => {
 
   it('makes a user and logs them in by email and password', async () => {
     const user = await createUser(db, { email: 'joana@example.com', password: 'correct horse' })
-    expect(user).toEqual({ id: expect.any(String), email: 'joana@example.com', name: '' })
+    expect(user).toEqual({ id: expect.any(String), email: 'joana@example.com', name: '', photo: '' })
     expect(await findUserByLogin(db, { email: 'joana@example.com', password: 'correct horse' })).toEqual(user)
   })
 

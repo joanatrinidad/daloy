@@ -28,11 +28,13 @@ import {
   createUser,
   deleteExpiredSessions,
   endSession,
+  findPhoto,
   findUserByLogin,
   finishPasswordReset,
   readCookie,
   requireUser,
   setUserName,
+  setUserPhoto,
   startPasswordReset,
   startSession,
   userForSession,
@@ -67,6 +69,7 @@ import {
   parseNewCard,
   parseNewProject,
   parsePasswordReset,
+  parsePhoto,
   parseProjectPatch,
 } from './validate.js'
 
@@ -201,6 +204,32 @@ export function createApp(db, { mailer = consoleMailer, appUrl = 'http://localho
   // { user }
   app.patch('/api/me', auth, (req, res) => {
     res.json({ user: setUserName(db, req.user.id, parseName(req.body).name) })
+  })
+
+  // Upload a profile photo: body { photo } (a data: URL of a JPEG, PNG or
+  // WebP). Replaces the old one. { user }, whose photo is the new one's URL.
+  app.put('/api/me/photo', auth, (req, res) => {
+    res.json({ user: setUserPhoto(db, req.user.id, parsePhoto(req.body)) })
+  })
+
+  // Remove the profile photo. { user }
+  app.delete('/api/me/photo', auth, (req, res) => {
+    res.json({ user: setUserPhoto(db, req.user.id, null) })
+  })
+
+  // A profile photo, from the photo URL in a user, member or comment author.
+  // Needs a login. The id is random and only handed to people who share a
+  // project with the photo's owner, so it can't be guessed. A new upload gets
+  // a new id, so the browser may keep this one for good.
+  app.get('/api/photos/:id', auth, (req, res) => {
+    const photo = findPhoto(db, req.params.id)
+    if (!photo) throw notFound('larawan')
+    res.set({
+      'Content-Type': photo.type,
+      'Cache-Control': 'private, max-age=31536000, immutable',
+      'X-Content-Type-Options': 'nosniff',
+    })
+    res.send(photo.bytes)
   })
 
   // ----- invites -----

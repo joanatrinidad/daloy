@@ -23,6 +23,7 @@ import {
   TypeIcon,
   nameFor,
   personName,
+  photoFor,
   priorityLabel,
   statusLabel,
 } from './ui'
@@ -50,7 +51,7 @@ function SideFoot({ user, theme, onToggleTheme, onAccount, onLogout }) {
         onClick={onAccount}
       >
         <span className="side-icon">
-          <Avatar name={name} size={32} />
+          <Avatar name={name} photo={user.photo} size={32} />
         </span>
         <span className="side-text account-name">{name}</span>
       </button>
@@ -168,7 +169,7 @@ function ListView({ project, matches, onOpen, decor }) {
               </td>
               <td>
                 <span className="inline">
-                  <Avatar name={nameFor(project.members, c.assignee)} />{' '}
+                  <Avatar name={nameFor(project.members, c.assignee)} photo={photoFor(project.members, c.assignee)} />{' '}
                   <span className="assignee-name">
                     {nameFor(project.members, c.assignee) || <span className="muted">Walang nakatalaga</span>}
                   </span>
@@ -221,6 +222,8 @@ function LogoutIcon() {
 // logging in; the project is joined once the board has loaded.
 // onInviteHandled: called when it has been used, so it is used only once.
 // onUpdateName(name): saves the user's new name; rejects with the reason.
+// onUpdatePhoto(photo): saves a new profile photo (a data: URL), or removes
+// it when photo is null; rejects with the reason.
 function Workspace({
   user,
   theme,
@@ -228,6 +231,7 @@ function Workspace({
   onLogout,
   onSessionEnded,
   onUpdateName,
+  onUpdatePhoto,
   inviteToken = null,
   onInviteHandled = () => {},
 }) {
@@ -499,7 +503,7 @@ function Workspace({
                         title={nameFor(members, a)}
                         onClick={() => togglePerson(a)}
                       >
-                        <Avatar name={nameFor(members, a)} size={30} active={people.includes(a)} />
+                        <Avatar name={nameFor(members, a)} photo={photoFor(members, a)} size={30} active={people.includes(a)} />
                       </button>
                     ))}
                     <button
@@ -567,7 +571,9 @@ function Workspace({
         <MembersModal project={project} me={user.email} actions={memberActions} onClose={() => setModal(null)} />
       )}
 
-      {modal?.kind === 'account' && <AccountModal user={user} onSave={renameMe} onClose={() => setModal(null)} />}
+      {modal?.kind === 'account' && (
+        <AccountModal user={user} onSave={renameMe} onSavePhoto={onUpdatePhoto} onClose={() => setModal(null)} />
+      )}
 
       {modal?.kind === 'issue' && project && (
         <IssueModal
@@ -702,6 +708,7 @@ export default function App() {
         onLogout={auth.logout}
         onSessionEnded={auth.sessionEnded}
         onUpdateName={auth.updateName}
+        onUpdatePhoto={auth.updatePhoto}
         inviteToken={inviteToken}
         onInviteHandled={inviteHandled}
       />

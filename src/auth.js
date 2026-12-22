@@ -4,9 +4,10 @@ import { api } from './api'
 // Who is logged in.
 //
 // Returns { status, user, notice, offlineReason, retry, login, register,
-//           forgotPassword, resetPassword, updateName, logout, sessionEnded }
+//           forgotPassword, resetPassword, updateName, updatePhoto, logout,
+//           sessionEnded }
 //   status  'checking'  asking the server (on first load)
-//           'signedIn'  user is { id, email, name }
+//           'signedIn'  user is { id, email, name, photo }
 //           'signedOut' show the login screen; notice may say why
 //           'offline'   the server couldn't be reached; offlineReason says why
 //
@@ -60,6 +61,8 @@ export function useAuth() {
     register: async (email, password, name = '') => signedIn(await api.register(email, password, name)),
     // Changes the name others see; throws an ApiError the form shows
     updateName: async (name) => setUser((await api.updateMe(name)).user),
+    // Sets the profile photo (a data: URL), or removes it when photo is null
+    updatePhoto: async (photo) => setUser((await (photo ? api.uploadPhoto(photo) : api.removePhoto())).user),
     forgotPassword: (email) => api.forgotPassword(email),
     resetPassword: async (token, password) => signedIn(await api.resetPassword(token, password)),
     logout: async () => {

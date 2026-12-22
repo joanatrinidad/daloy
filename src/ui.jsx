@@ -108,7 +108,17 @@ export function personLabel(member, members) {
   return shared ? `${name} (${member.email})` : name
 }
 
-export function Avatar({ name, size = 24, active = false }) {
+// The profile photo URL of whoever a card is assigned to (an email), or ''
+export function photoFor(members, email) {
+  if (!email) return ''
+  return members.find((m) => m.email === email)?.photo || ''
+}
+
+// A round picture of someone: their photo if they have one, else their
+// initials on a colour picked from their name. A photo that can't be loaded
+// shows the initials instead.
+export function Avatar({ name, photo = '', size = 24, active = false }) {
+  const [failed, setFailed] = useState(null)
   if (!name) {
     return (
       <span className="avatar empty" style={{ width: size, height: size }} title="Walang nakatalaga" aria-label="Walang nakatalaga">
@@ -116,6 +126,13 @@ export function Avatar({ name, size = 24, active = false }) {
           <circle cx="8" cy="5.5" r="3" fill="currentColor" />
           <path d="M2.5 14c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5z" fill="currentColor" />
         </svg>
+      </span>
+    )
+  }
+  if (photo && failed !== photo) {
+    return (
+      <span className={`avatar has-photo${active ? ' active' : ''}`} style={{ width: size, height: size }} title={name}>
+        <img src={photo} alt="" width={size} height={size} onError={() => setFailed(photo)} />
       </span>
     )
   }

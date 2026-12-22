@@ -53,8 +53,8 @@ describe('inviteMember', () => {
   it('adds the email as a pending member and returns what to email', () => {
     const { project: after, mail } = inviteMember(db, OWNER.id, project.id, MIKA.email)
     expect(after.members).toEqual([
-      { id: null, email: OWNER.email, name: 'Joana', role: 'owner', status: 'joined' },
-      { id: expect.any(String), email: MIKA.email, name: '', role: 'member', status: 'pending' },
+      { id: null, email: OWNER.email, name: 'Joana', photo: '', role: 'owner', status: 'joined' },
+      { id: expect.any(String), email: MIKA.email, name: '', photo: '', role: 'member', status: 'pending' },
     ])
     expect(mail).toEqual({
       to: MIKA.email,

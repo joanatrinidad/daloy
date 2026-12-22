@@ -19,7 +19,7 @@ import {
 } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import QuickAdd from './QuickAdd'
-import { Avatar, CommentIcon, DueChip, Label, PriorityIcon, TrashIcon, TypeIcon, nameFor, statusLabel } from './ui'
+import { Avatar, CommentIcon, DueChip, Label, PriorityIcon, TrashIcon, TypeIcon, nameFor, photoFor, statusLabel } from './ui'
 
 // Phones show one column at a time with status tabs above it; a card dropped on a tab moves there
 const TAB = 'tab:'
@@ -85,8 +85,9 @@ function DeleteButton({ card, onDelete }) {
   )
 }
 
-// assigneeName: what to call the card's assignee ('' for nobody)
-function CardView({ card, assigneeName = '', className = '', onDelete, ...rest }) {
+// assigneeName: what to call the card's assignee ('' for nobody);
+// assigneePhoto: their profile photo's URL ('' for none)
+function CardView({ card, assigneeName = '', assigneePhoto = '', className = '', onDelete, ...rest }) {
   return (
     <li className={`card ${className}`} {...rest}>
       <p className="card-title">{card.title}</p>
@@ -111,7 +112,7 @@ function CardView({ card, assigneeName = '', className = '', onDelete, ...rest }
         <span className="spacer" />
         <span className="card-meta">
           <PriorityIcon priority={card.priority} />
-          <Avatar name={assigneeName} />
+          <Avatar name={assigneeName} photo={assigneePhoto} />
         </span>
         {onDelete && <DeleteButton card={card} onDelete={onDelete} />}
       </div>
@@ -119,7 +120,7 @@ function CardView({ card, assigneeName = '', className = '', onDelete, ...rest }
   )
 }
 
-function SortableCard({ card, assigneeName, onOpen, onDelete }) {
+function SortableCard({ card, assigneeName, assigneePhoto, onOpen, onDelete }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: card.id,
   })
@@ -127,6 +128,7 @@ function SortableCard({ card, assigneeName, onOpen, onDelete }) {
     <CardView
       card={card}
       assigneeName={assigneeName}
+      assigneePhoto={assigneePhoto}
       onDelete={onDelete}
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
@@ -168,6 +170,7 @@ function Column({ column, cards, total, filtered, dispatch, onOpen, decor, peopl
               key={card.id}
               card={card}
               assigneeName={nameFor(people, card.assignee)}
+              assigneePhoto={photoFor(people, card.assignee)}
               onOpen={onOpen}
               onDelete={(id) => dispatch({ type: 'DELETE_CARD', id })}
             />
@@ -261,6 +264,7 @@ export default function Board({ project, matches, filtered, dispatch, onOpen, de
           <CardView
             card={{ ...project.cards[activeId], status: null }}
             assigneeName={nameFor(people, project.cards[activeId].assignee)}
+            assigneePhoto={photoFor(people, project.cards[activeId].assignee)}
             className="overlay"
           />
         ) : null}

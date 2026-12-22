@@ -52,7 +52,7 @@ describe('adding and listing comments', () => {
       body: 'Tapos na ang unang draft.',
       createdAt: '2026-12-18T07:00:00.000Z',
       editedAt: null,
-      author: { email: MIKA.email, name: 'Mika Santos' },
+      author: { email: MIKA.email, name: 'Mika Santos', photo: '' },
     })
   })
 

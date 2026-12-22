@@ -4,7 +4,7 @@
 // (curl, Postman, a bug in the app). Each parse* function returns only the
 // fields it knows, cleaned up, or throws a 400 Bad Request explaining why.
 
-import { EMAIL_PATTERN, MAX_COMMENT_LENGTH, PRIORITIES, STATUSES, TYPES } from '../src/constants.js'
+import { EMAIL_PATTERN, MAX_COMMENT_LENGTH, MAX_PHOTO_BYTES, PRIORITIES, STATUSES, TYPES } from '../src/constants.js'
 import { HttpError } from './errors.js'
 
 const STATUS_IDS = STATUSES.map((s) => s.id)
@@ -136,6 +136,27 @@ export function parseName(body) {
   if (!isObject(body)) throw bad('Request body must be a JSON object')
   if (body.name === undefined) throw bad('name is required')
   return { name: personName(body.name) }
+}
+
+// How each allowed kind of image starts. The bytes are checked, not only the
+// type the browser claims, so nothing but a real image is ever served back.
+const IMAGE_STARTS = {
+  'image/jpeg': (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  'image/png': (b) => b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
+  'image/webp': (b) => b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP',
+}
+export const PHOTO_FAILED = 'Larawang JPEG, PNG o WebP lang ang puwede'
+
+// PUT /api/me/photo: body { photo: 'data:image/jpeg;base64,...' }.
+// Returns { bytes, type }.
+export function parsePhoto(body) {
+  if (!isObject(body)) throw bad('Request body must be a JSON object')
+  const match = typeof body.photo === 'string' && /^data:(image\/[a-z]+);base64,([A-Za-z0-9+/]+={0,2})$/.exec(body.photo)
+  if (!match || !IMAGE_STARTS[match[1]]) throw bad(PHOTO_FAILED)
+  const bytes = Buffer.from(match[2], 'base64')
+  if (bytes.length > MAX_PHOTO_BYTES) throw bad(`Hanggang ${MAX_PHOTO_BYTES / 1024} KB lang ang larawan`)
+  if (!IMAGE_STARTS[match[1]](bytes)) throw bad(PHOTO_FAILED)
+  return { bytes, type: match[1] }
 }
 
 // POST /api/forgot-password: body { email }

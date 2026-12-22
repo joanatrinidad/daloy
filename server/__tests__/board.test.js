@@ -51,7 +51,7 @@ beforeEach(() => {
 describe('projects', () => {
   it('starts a new project with four empty columns, and its owner as the only member', () => {
     expect(project).toMatchObject({ name: 'Midnight Plans', key: 'MID', icon: 'kubo', nextNum: 1, cards: {}, role: 'owner' })
-    expect(project.members).toEqual([{ id: null, email: 'me@example.com', name: '', role: 'owner', status: 'joined' }])
+    expect(project.members).toEqual([{ id: null, email: 'me@example.com', name: '', photo: '', role: 'owner', status: 'joined' }])
     expect(project.columns.map((c) => [c.id, c.cardIds.length])).toEqual([
       ['todo', 0],
       ['doing', 0],
