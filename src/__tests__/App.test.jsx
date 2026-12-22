@@ -471,7 +471,8 @@ describe('your name', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(api.updateMe).toHaveBeenCalledWith('Joana T.')
     expect(api.listProjects).toHaveBeenCalledTimes(2)
-    expect(screen.getByRole('button', { name: 'Iyong account (joana@example.com)' }).textContent).toBe('Joana T.')
+    const account = screen.getByRole('button', { name: 'Iyong account (joana@example.com)' })
+    expect(account.querySelector('.account-name').textContent).toBe('Joana T.')
   })
 
   it('is asked for when making an account', async () => {

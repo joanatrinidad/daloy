@@ -33,7 +33,38 @@ const ownerName = (project) => {
   return owner ? personName(owner) : ''
 }
 
-function Sidebar({ projects, activeId, dispatch, onNewProject, open }) {
+// Theme, your account and log out, at the bottom of the sidebar
+function SideFoot({ user, theme, onToggleTheme, onAccount, onLogout }) {
+  const themeLabel = theme === 'dark' ? 'Lumipat sa maliwanag na tema' : 'Lumipat sa madilim na tema'
+  const name = user.name || user.email
+  return (
+    <div className="side-foot">
+      <button className="side-item" onClick={onToggleTheme} aria-label={themeLabel} title={themeLabel}>
+        <span className="side-icon theme-icon">{theme === 'dark' ? <SunIcon /> : <MoonIcon />}</span>
+        <span className="side-text">{theme === 'dark' ? 'Maliwanag na tema' : 'Madilim na tema'}</span>
+      </button>
+      <button
+        className="side-item"
+        title={`${user.email}: palitan ang iyong pangalan`}
+        aria-label={`Iyong account (${user.email})`}
+        onClick={onAccount}
+      >
+        <span className="side-icon">
+          <Avatar name={name} size={32} />
+        </span>
+        <span className="side-text account-name">{name}</span>
+      </button>
+      <button className="side-item" aria-label={`Mag-log out (${user.email})`} title="Mag-log out" onClick={onLogout}>
+        <span className="side-icon">
+          <LogoutIcon />
+        </span>
+        <span className="side-text">Mag-log out</span>
+      </button>
+    </div>
+  )
+}
+
+function Sidebar({ projects, activeId, dispatch, onNewProject, open, footer }) {
   return (
     <nav id="project-nav" className={`sidebar${open ? ' open' : ''}`} aria-label="Mga proyekto">
       <div className="side-head">
@@ -60,6 +91,7 @@ function Sidebar({ projects, activeId, dispatch, onNewProject, open }) {
           </li>
         ))}
       </ul>
+      {footer}
     </nav>
   )
 }
@@ -362,20 +394,6 @@ function Workspace({
           <span aria-hidden="true">+</span>
           <span className="btn-label"> Bagong gawain</span>
         </button>
-        <ThemeToggle theme={theme} onToggle={toggleTheme} />
-        <div className="account">
-          <button
-            className="account-email"
-            title={`${user.email}: palitan ang iyong pangalan`}
-            aria-label={`Iyong account (${user.email})`}
-            onClick={() => setModal({ kind: 'account' })}
-          >
-            {user.name || user.email}
-          </button>
-          <button className="icon-btn" aria-label={`Mag-log out (${user.email})`} title="Mag-log out" onClick={logout}>
-            <LogoutIcon />
-          </button>
-        </div>
       </header>
 
       <Sidebar
@@ -387,6 +405,18 @@ function Workspace({
           setDrawer(false)
           setModal({ kind: 'project', editing: false })
         }}
+        footer={
+          <SideFoot
+            user={user}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            onAccount={() => {
+              setDrawer(false)
+              setModal({ kind: 'account' })
+            }}
+            onLogout={logout}
+          />
+        }
       />
       {drawer && <div className="drawer-backdrop" aria-hidden="true" onClick={() => setDrawer(false)} />}
 
