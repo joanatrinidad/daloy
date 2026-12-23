@@ -14,17 +14,19 @@
 // Projects are sent to the browser in the same shape the React app uses:
 //   { id, name, key, icon, nextNum,
 //     role: 'owner' | 'member',   (what the logged-in user is)
-//     members: [{ id, email, name, role: 'owner' | 'member', status: 'joined' | 'pending' }, ...],
+//     members: [{ id, email, name, photo, role: 'owner' | 'member', status: 'joined' | 'pending' }, ...],
 //     columns: [{ id: 'todo', title: 'To Do', cardIds: [...] }, ...],
 //     cards: { [cardId]: { id, key, title, ..., commentCount } } }
 // commentCount is how many comments the card has (see comments.js).
 // members starts with the owner (whose id is null), then everyone invited.
 // Cards can be assigned to any of them, including people who haven't
 // accepted their invite yet ('pending'). A card's assignee is their email,
-// which never changes; name ('' if none) is what the app shows.
+// which never changes; name ('' if none) is what the app shows. photo is the
+// URL of their profile photo, or '' (see auth.js).
 
 import { randomUUID } from 'node:crypto'
 import { STATUSES } from '../src/constants.js'
+import { photoUrl } from './auth.js'
 import { transaction } from './db.js'
 import { HttpError } from './errors.js'
 
@@ -60,12 +62,14 @@ function toProject(row, cardRows, memberRows, userId) {
     nextNum: row.next_num,
     role: row.user_id === userId ? 'owner' : 'member',
     members: [
-      { id: null, email: row.owner_email, name: row.owner_name, role: 'owner', status: 'joined' },
+      { id: null, email: row.owner_email, name: row.owner_name, photo: photoUrl(row.owner_photo_id), role: 'owner', status: 'joined' },
       ...memberRows.map((m) => ({
         id: m.id,
         email: m.email,
         // The name they gave their account, else the one they were invited with
         name: m.account_name || m.name,
+        // Someone who hasn't joined yet has no account, so no photo
+        photo: photoUrl(m.account_photo_id),
         role: 'member',
         status: m.user_id ? 'joined' : 'pending',
       })),
@@ -158,9 +162,9 @@ const findCard = (db, userId, id) =>
 
 // --- projects -------------------------------------------------------------
 
-// A project row with its owner's email and name
+// A project row with its owner's email, name and photo
 const PROJECT_SELECT =
-  'SELECT projects.*, users.email AS owner_email, users.name AS owner_name FROM projects JOIN users ON users.id = projects.user_id'
+  'SELECT projects.*, users.email AS owner_email, users.name AS owner_name, users.photo_id AS owner_photo_id FROM projects JOIN users ON users.id = projects.user_id'
 
 function withCardsAndMembers(db, userId, rows) {
   if (rows.length === 0) return []
@@ -170,7 +174,8 @@ function withCardsAndMembers(db, userId, rows) {
     .all(ids)
   const members = db
     .prepare(
-      `SELECT m.*, users.name AS account_name FROM project_members m LEFT JOIN users ON users.id = m.user_id
+      `SELECT m.*, users.name AS account_name, users.photo_id AS account_photo_id
+       FROM project_members m LEFT JOIN users ON users.id = m.user_id
        WHERE m.project_id IN (SELECT value FROM json_each(?)) ORDER BY m.rowid`,
     )
     .all(ids)

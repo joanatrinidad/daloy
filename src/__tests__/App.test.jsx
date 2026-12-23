@@ -7,6 +7,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
 import { ApiError, api } from '../api'
+import { preparePhoto } from '../photo'
 import { MOVED_KEY } from '../store'
 import { candy, deferred, midnight } from './fixtures'
 
@@ -32,6 +33,8 @@ vi.mock('../api', async (importOriginal) => {
       deleteCard: fn(),
       importProjects: fn(),
       updateMe: fn(),
+      uploadPhoto: fn(),
+      removePhoto: fn(),
       inviteMember: fn(),
       renameMember: fn(),
       resendInvite: fn(),
@@ -45,6 +48,9 @@ vi.mock('../api', async (importOriginal) => {
     },
   }
 })
+
+// jsdom can't draw pictures, so shrinking a chosen photo is pretended
+vi.mock('../photo', async (importOriginal) => ({ ...(await importOriginal()), preparePhoto: vi.fn() }))
 
 const JOANA = { id: 'u1', email: 'joana@example.com' }
 const notLoggedIn = () => new ApiError(401, 'Mag-log in muna')
@@ -471,7 +477,8 @@ describe('your name', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(api.updateMe).toHaveBeenCalledWith('Joana T.')
     expect(api.listProjects).toHaveBeenCalledTimes(2)
-    expect(screen.getByRole('button', { name: 'Iyong account (joana@example.com)' }).textContent).toBe('Joana T.')
+    const account = screen.getByRole('button', { name: 'Iyong account (joana@example.com)' })
+    expect(account.querySelector('.account-name').textContent).toBe('Joana T.')
   })
 
   it('is asked for when making an account', async () => {
@@ -487,6 +494,94 @@ describe('your name', () => {
     await user.click(screen.getByRole('button', { name: 'Gumawa ng account' }))
     await screen.findByRole('heading', { name: 'Midnight Plans' })
     expect(api.register).toHaveBeenCalledWith('joana@example.com', 'correct horse', 'Joana')
+  })
+})
+
+describe('your profile photo', () => {
+  const NEW = 'data:image/jpeg;base64,AAAA'
+  const URL_1 = '/api/photos/one'
+  const file = () => new File(['x'], 'me.png', { type: 'image/png' })
+
+  beforeEach(() => {
+    preparePhoto.mockReset().mockResolvedValue(NEW)
+  })
+
+  const openAccount = async (user) => {
+    await screen.findByRole('heading', { name: 'Midnight Plans' })
+    await user.click(screen.getByRole('button', { name: 'Iyong account (joana@example.com)' }))
+    return screen.getByRole('dialog')
+  }
+  const photoIn = (el) => el.querySelector('.avatar img')?.getAttribute('src')
+
+  it('is uploaded on I-save, then shown in the sidebar and the board reloads', async () => {
+    api.uploadPhoto.mockResolvedValue({ user: { ...JOANA, name: '', photo: URL_1 } })
+    api.updateMe.mockResolvedValue({ user: { ...JOANA, name: '', photo: URL_1 } })
+    render(<App />)
+    const user = userEvent.setup()
+    const dialog = await openAccount(user)
+    expect(within(dialog).getByRole('button', { name: 'Mag-upload ng larawan' })).toBeTruthy()
+
+    await user.upload(within(dialog).getByLabelText('Pumili ng larawan'), file())
+    // Shown straight away, but not saved yet
+    expect(photoIn(dialog)).toBe(NEW)
+    expect(within(dialog).getByRole('button', { name: 'Palitan ang larawan' })).toBeTruthy()
+    expect(api.uploadPhoto).not.toHaveBeenCalled()
+
+    await user.click(within(dialog).getByRole('button', { name: 'I-save' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(api.uploadPhoto).toHaveBeenCalledWith(NEW)
+    expect(api.listProjects).toHaveBeenCalledTimes(2)
+    expect(photoIn(screen.getByRole('button', { name: 'Iyong account (joana@example.com)' }))).toBe(URL_1)
+  })
+
+  it('is not saved when the window is cancelled', async () => {
+    render(<App />)
+    const user = userEvent.setup()
+    const dialog = await openAccount(user)
+    await user.upload(within(dialog).getByLabelText('Pumili ng larawan'), file())
+    await user.click(within(dialog).getByRole('button', { name: 'Kanselahin' }))
+    expect(api.uploadPhoto).not.toHaveBeenCalled()
+    expect(photoIn(screen.getByRole('button', { name: 'Iyong account (joana@example.com)' }))).toBeUndefined()
+  })
+
+  it('is removed', async () => {
+    api.me.mockResolvedValue({ user: { ...JOANA, photo: URL_1 } })
+    api.removePhoto.mockResolvedValue({ user: { ...JOANA, photo: '' } })
+    api.updateMe.mockResolvedValue({ user: { ...JOANA, photo: '' } })
+    render(<App />)
+    const user = userEvent.setup()
+    const dialog = await openAccount(user)
+    expect(photoIn(dialog)).toBe(URL_1)
+    await user.click(within(dialog).getByRole('button', { name: 'Alisin' }))
+    expect(photoIn(dialog)).toBeUndefined()
+    await user.click(within(dialog).getByRole('button', { name: 'I-save' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(api.removePhoto).toHaveBeenCalledOnce()
+    expect(photoIn(screen.getByRole('button', { name: 'Iyong account (joana@example.com)' }))).toBeUndefined()
+  })
+
+  it('says why a file can not be used, and keeps the window open when the upload fails', async () => {
+    preparePhoto.mockRejectedValueOnce(new Error('Pumili ng larawang JPEG, PNG, WebP o GIF'))
+    api.uploadPhoto.mockRejectedValue(new ApiError(400, 'Hanggang 300 KB lang ang larawan'))
+    render(<App />)
+    const user = userEvent.setup()
+    const dialog = await openAccount(user)
+    await user.upload(within(dialog).getByLabelText('Pumili ng larawan'), file())
+    expect(within(dialog).getByRole('alert').textContent).toBe('Pumili ng larawang JPEG, PNG, WebP o GIF')
+
+    await user.upload(within(dialog).getByLabelText('Pumili ng larawan'), file())
+    await user.click(within(dialog).getByRole('button', { name: 'I-save' }))
+    expect((await within(dialog).findByRole('alert')).textContent).toBe('Hanggang 300 KB lang ang larawan')
+    expect(api.updateMe).not.toHaveBeenCalled()
+  })
+
+  it("shows people's photos on the cards assigned to them", async () => {
+    const mid = midnight()
+    mid.members[0].photo = URL_1
+    api.listProjects.mockResolvedValue([mid, candy()])
+    render(<App />)
+    const card = (await screen.findByText('Design the onboarding screens')).closest('.card')
+    expect(photoIn(card)).toBe(URL_1)
   })
 })
 

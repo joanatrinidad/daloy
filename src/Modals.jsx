@@ -1,6 +1,7 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import Comments from './Comments'
 import { EMAIL_PATTERN } from './constants'
+import { PHOTO_ACCEPT, preparePhoto } from './photo'
 import ProjectIcon, { PROJECT_ICONS, iconLabel } from './ProjectIcons'
 import { PRIORITIES, STATUSES, TYPES, deriveKey } from './store'
 import {
@@ -421,18 +422,42 @@ export function ProjectModal({ project, takenKeys, onSave, onDelete, onClose }) 
   )
 }
 
-// The logged-in user's own account: the name everyone sees instead of their
-// email. onSave(name) returns a promise that rejects with the server's reason.
-export function AccountModal({ user, onSave, onClose }) {
-  const [name, setName] = useState(user.name)
+// The logged-in user's own account: the photo and name everyone sees instead
+// of their email. Nothing is saved until I-save. onSave(name) and
+// onSavePhoto(photo) return promises that reject with the server's reason;
+// onSavePhoto gets a data: URL, or null to remove the photo, and is only
+// called when the photo was changed.
+export function AccountModal({ user, onSave, onSavePhoto, onClose }) {
+  const [name, setName] = useState(user.name ?? '')
+  // undefined: unchanged; null: removed; a data: URL: the new one
+  const [photo, setPhoto] = useState(undefined)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+  const fileRef = useRef(null)
+
+  const shown = photo === undefined ? user.photo : photo || ''
+
+  const choose = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = '' // so choosing the same file again still counts
+    if (!file) return
+    setError(null)
+    try {
+      setPhoto(await preparePhoto(file))
+    } catch (err) {
+      setError(err.message)
+    }
+  }
 
   const submit = async (e) => {
     e.preventDefault()
     setBusy(true)
     setError(null)
     try {
+      if (photo !== undefined) {
+        await onSavePhoto(photo)
+        setPhoto(undefined) // saved: user.photo is the new one now
+      }
       await onSave(name.trim())
       onClose()
     } catch (err) {
@@ -444,6 +469,30 @@ export function AccountModal({ user, onSave, onClose }) {
   return (
     <Modal title="Iyong account" onClose={onClose}>
       <form className="form" onSubmit={submit}>
+        <div className="photo-field">
+          <Avatar name={name.trim() || user.email} photo={shown} size={72} />
+          <div className="photo-actions">
+            <div className="photo-buttons">
+              <button type="button" className="btn small photo-pick" onClick={() => fileRef.current?.click()}>
+                {shown ? 'Palitan ang larawan' : 'Mag-upload ng larawan'}
+              </button>
+              {shown && (
+                <button type="button" className="btn small ghost danger-text" onClick={() => setPhoto(null)}>
+                  Alisin
+                </button>
+              )}
+            </div>
+            <small className="muted">JPEG, PNG, WebP o GIF. Gagawin itong parisukat.</small>
+          </div>
+          <input
+            ref={fileRef}
+            type="file"
+            accept={PHOTO_ACCEPT}
+            hidden
+            aria-label="Pumili ng larawan"
+            onChange={choose}
+          />
+        </div>
         <label className="field">
           <span>Pangalan</span>
           <input autoFocus maxLength={60} value={name} onChange={(e) => setName(e.target.value)} placeholder="Hal. Joana Trinidad" />
@@ -542,7 +591,7 @@ function MemberRow({ member, me, canManage, actions, onError }) {
 
   return (
     <li className="member-row">
-      <Avatar name={personName(member)} size={30} />
+      <Avatar name={personName(member)} photo={member.photo} size={30} />
       {renaming ? (
         <span className="member-name">
           <NameEditor

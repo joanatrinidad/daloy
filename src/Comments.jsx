@@ -86,12 +86,12 @@ function CommentBox({ initial = '', label, placeholder, submitLabel, onSubmit, o
 
 // One comment: who wrote it and when, what they wrote, and what the user may
 // do with it
-function Comment({ comment, name, mine, canDelete, onEdit, onDelete, onError }) {
+function Comment({ comment, name, photo, mine, canDelete, onEdit, onDelete, onError }) {
   const [editing, setEditing] = useState(false)
 
   return (
     <li className="comment">
-      <Avatar name={name} size={28} />
+      <Avatar name={name} photo={photo} size={28} />
       <div className="comment-main">
         <div className="comment-head">
           <strong className="comment-author">
@@ -177,8 +177,12 @@ export default function Comments({ cardId, actions, me, canModerate = false, peo
 
   // Someone still in the project is called what the board calls them;
   // someone who left, by the name on their account
-  const nameOf = (author) => personName(people.find((p) => p.email === author.email) ?? author)
+  // (and the same for their photo)
+  const personOf = (author) => people.find((p) => p.email === author.email) ?? author
+  const nameOf = (author) => personName(personOf(author))
+  const photoOf = (author) => personOf(author).photo || ''
   const myName = nameOf({ email: me, name: '' })
+  const myPhoto = photoOf({ email: me, photo: '' })
 
   const replace = (changed) => setComments((cs) => cs.map((c) => (c.id === changed.id ? changed : c)))
 
@@ -211,6 +215,7 @@ export default function Comments({ cardId, actions, me, canModerate = false, peo
                 key={c.id}
                 comment={c}
                 name={nameOf(c.author)}
+                photo={photoOf(c.author)}
                 mine={mine}
                 canDelete={mine || canModerate}
                 onEdit={async (body) => replace(await actions.edit(c.id, body))}
@@ -234,7 +239,7 @@ export default function Comments({ cardId, actions, me, canModerate = false, peo
 
       {comments !== null && (
         <div className="comment comment-new">
-          <Avatar name={myName} size={28} />
+          <Avatar name={myName} photo={myPhoto} size={28} />
           <div className="comment-main">
             <CommentBox
               label="Bagong komento"

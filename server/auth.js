@@ -61,8 +61,19 @@ const getDummyHash = async () => (dummyHash ??= await hashPassword('not a real p
 
 // ----- users ----------------------------------------------------------------
 
-// What the browser gets to know about a user. name is '' until they set one.
-const publicUser = (row) => ({ id: row.id, email: row.email, name: row.name })
+// Where the browser loads someone's profile photo from, or '' for none. The
+// id changes with every upload, so a browser never shows an old photo from
+// its cache.
+export const photoUrl = (photoId) => (photoId ? `/api/photos/${photoId}` : '')
+
+// The users columns publicUser needs (not the photo's bytes)
+const USER_COLUMNS = 'users.id, users.email, users.name, users.photo_id'
+
+// What the browser gets to know about a user. name is '' until they set one;
+// photo is '' until they upload one.
+const publicUser = (row) => ({ id: row.id, email: row.email, name: row.name, photo: photoUrl(row.photo_id) })
+
+const getUser = (db, userId) => publicUser(db.prepare(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`).get(userId))
 
 export async function createUser(db, { email, password, name = '' }) {
   if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) {
@@ -77,18 +88,41 @@ export async function createUser(db, { email, password, name = '' }) {
     if (/UNIQUE/.test(err.message)) throw new HttpError(409, 'May account na ang email na ito. Mag-log in na lang?')
     throw err
   }
-  return { id, email, name }
+  return { id, email, name, photo: '' }
 }
 
 // Changes the name others see. Returns the updated user.
 export function setUserName(db, userId, name) {
   db.prepare('UPDATE users SET name = ? WHERE id = ?').run(name, userId)
-  return publicUser(db.prepare('SELECT id, email, name FROM users WHERE id = ?').get(userId))
+  return getUser(db, userId)
+}
+
+// Sets the profile photo ({ bytes, type } from validate.js), or removes it
+// when photo is null. Returns the updated user.
+export function setUserPhoto(db, userId, photo) {
+  if (photo) {
+    db.prepare('UPDATE users SET photo_id = ?, photo = ?, photo_type = ? WHERE id = ?').run(
+      randomUUID(),
+      photo.bytes,
+      photo.type,
+      userId,
+    )
+  } else {
+    db.prepare("UPDATE users SET photo_id = '', photo = NULL, photo_type = '' WHERE id = ?").run(userId)
+  }
+  return getUser(db, userId)
+}
+
+// { bytes, type } of the photo with this id, or null
+export function findPhoto(db, photoId) {
+  if (!photoId) return null
+  const row = db.prepare('SELECT photo, photo_type FROM users WHERE photo_id = ?').get(photoId)
+  return row?.photo ? { bytes: Buffer.from(row.photo), type: row.photo_type } : null
 }
 
 // The user, or null if the email or password is wrong
 export async function findUserByLogin(db, { email, password }) {
-  const row = db.prepare('SELECT * FROM users WHERE email = ?').get(email)
+  const row = db.prepare(`SELECT ${USER_COLUMNS}, users.password_hash FROM users WHERE email = ?`).get(email)
   if (!row) {
     await checkPassword(password, await getDummyHash())
     return null
@@ -120,7 +154,7 @@ export function userForSession(db, token, now = Date.now()) {
   if (!token) return null
   const row = db
     .prepare(
-      `SELECT users.id, users.email, users.name FROM sessions JOIN users ON users.id = sessions.user_id
+      `SELECT ${USER_COLUMNS} FROM sessions JOIN users ON users.id = sessions.user_id
        WHERE sessions.token_hash = ? AND sessions.expires_at > ?`,
     )
     .get(hashToken(token), now)
@@ -146,7 +180,7 @@ export function deleteExpiredSessions(db, now = Date.now()) {
 // { user, token } for the link, or null when no account uses this email
 export function startPasswordReset(db, email, now = Date.now()) {
   db.prepare('DELETE FROM password_resets WHERE expires_at <= ?').run(now)
-  const row = db.prepare('SELECT id, email, name FROM users WHERE email = ?').get(email)
+  const row = db.prepare(`SELECT ${USER_COLUMNS} FROM users WHERE email = ?`).get(email)
   if (!row) return null
   const token = newToken()
   transaction(db, () => {
@@ -176,7 +210,7 @@ export async function finishPasswordReset(db, { token, password }, now = Date.no
     db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, reset.user_id)
     db.prepare('DELETE FROM password_resets WHERE user_id = ?').run(reset.user_id)
     db.prepare('DELETE FROM sessions WHERE user_id = ?').run(reset.user_id)
-    return publicUser(db.prepare('SELECT id, email, name FROM users WHERE id = ?').get(reset.user_id))
+    return getUser(db, reset.user_id)
   })
 }
 

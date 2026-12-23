@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { EMAIL_PATTERN } from './constants'
 import { LOCALE, parseISO, toISO, todayISO } from './dates'
 import { TYPES } from './store'
-import { Avatar, CalendarIcon, DueChip, TypeIcon, memberNote, nameFor, personLabel, personName, typeLabel } from './ui'
+import { Avatar, CalendarIcon, DueChip, TypeIcon, memberNote, nameFor, personLabel, personName, photoFor, typeLabel } from './ui'
 
 /* ---------------------------------------------------------------------
    Popover: rendered into <body> so the column's overflow can't clip it.
@@ -219,7 +219,7 @@ function PeoplePanel({ value, people, onPick, onInvite }) {
   const canInvite = Boolean(onInvite) && EMAIL_PATTERN.test(lower) && !people.some((p) => p.email === lower)
   const options = [
     ...(lower && !'walang nakatalaga'.includes(lower) ? [] : [{ name: '', text: 'Walang nakatalaga' }]),
-    ...matches.map((p) => ({ name: p.email, text: personLabel(p, people), note: memberNote(p) })),
+    ...matches.map((p) => ({ name: p.email, text: personLabel(p, people), note: memberNote(p), photo: p.photo })),
     ...(canInvite ? [{ name: lower, text: `Imbitahan at italaga kay ${lower}`, add: true }] : []),
   ]
   const current = Math.min(active, options.length - 1)
@@ -288,7 +288,7 @@ function PeoplePanel({ value, people, onPick, onInvite }) {
             onPointerEnter={() => setActive(i)}
             onClick={() => choose(o)}
           >
-            {o.add ? <span className="add-person" aria-hidden="true">＋</span> : <Avatar name={o.name && o.text} size={26} />}
+            {o.add ? <span className="add-person" aria-hidden="true">＋</span> : <Avatar name={o.name && o.text} photo={o.photo} size={26} />}
             <span className="pop-name">
               {o.add && inviting ? 'Nag-iimbita…' : o.text}
               {o.note && <span className="pop-note"> {o.note}</span>}
@@ -433,7 +433,7 @@ export default function QuickAdd({ people, onAdd, onInvite }) {
           aria-expanded={pop === 'people'}
           onClick={() => toggle('people')}
         >
-          <Avatar name={nameFor(people, assignee)} size={22} />
+          <Avatar name={nameFor(people, assignee)} photo={photoFor(people, assignee)} size={22} />
         </button>
 
         <span className="spacer" />

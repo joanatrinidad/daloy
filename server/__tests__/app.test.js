@@ -40,6 +40,11 @@ function browser() {
       const pair = c.split(';')[0]
       if (pair.startsWith('daloy_session=')) cookie = pair === 'daloy_session=' ? null : pair
     }
+    // An image (a profile photo) comes back as its bytes
+    const type = res.headers.get('content-type') ?? ''
+    if (type.startsWith('image/')) {
+      return { status: res.status, body: Buffer.from(await res.arrayBuffer()), headers: res.headers, setCookie }
+    }
     const text = await res.text()
     return { status: res.status, body: text ? JSON.parse(text) : null, setCookie }
   }
@@ -75,6 +80,9 @@ describe('without logging in', () => {
     ['DELETE', '/projects/p1/members/m1'],
     ['POST', '/invites/accept', { token: 'x'.repeat(43) }],
     ['PATCH', '/me', { name: 'X' }],
+    ['PUT', '/me/photo', { photo: 'data:image/png;base64,AAAA' }],
+    ['DELETE', '/me/photo'],
+    ['GET', '/photos/k1'],
     ['PATCH', '/projects/p1/members/m1', { name: 'X' }],
     ['GET', '/cards/c1/comments'],
     ['POST', '/cards/c1/comments', { body: 'X' }],
@@ -676,6 +684,71 @@ describe('with a logged-in user', () => {
     it('can use the same project key', async () => {
       const other = await signedUp('mika@example.com')
       expect((await other('POST', '/projects', { name: 'Also MID', key: 'MID', icon: 'palm' })).status).toBe(201)
+    })
+  })
+
+  describe('profile photo', () => {
+    // A real 1×1 PNG
+    const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+    const upload = (photo = `data:image/png;base64,${PNG}`) => call('PUT', '/me/photo', { photo })
+
+    it('is uploaded, served to people in the same project, and shown with the user everywhere', async () => {
+      const res = await upload()
+      expect(res.status).toBe(200)
+      const url = res.body.user.photo
+      expect(url).toMatch(/^\/api\/photos\/[0-9a-f-]{36}$/)
+      expect((await call('GET', '/me')).body.user.photo).toBe(url)
+
+      const path = url.slice('/api'.length)
+      const image = await call('GET', path)
+      expect(image.status).toBe(200)
+      expect(image.headers.get('content-type')).toBe('image/png')
+      expect(image.headers.get('cache-control')).toMatch(/immutable/)
+      expect(image.body.equals(Buffer.from(PNG, 'base64'))).toBe(true)
+
+      // Mika joins Midnight Plans: she sees the photo on the owner, and on comments
+      const mika = await signedUp('mika@example.com')
+      await call('POST', `/projects/${mid.id}/members`, { email: 'mika@example.com' })
+      const token = mailer.sendProjectInvite.mock.calls[0][0].link.split('#invite=')[1]
+      await mika('POST', '/invites/accept', { token })
+      const shared = (await mika('GET', '/projects')).body[0]
+      expect(shared.members.map((m) => m.photo)).toEqual([url, ''])
+      expect((await mika('GET', path)).status).toBe(200)
+
+      const cardId = (await projects())[0].columns[0].cardIds[0]
+      const comment = (await call('POST', `/cards/${cardId}/comments`, { body: 'Hi' })).body
+      expect(comment.author.photo).toBe(url)
+    })
+
+    it('gets a new address when replaced, and the old one stops working', async () => {
+      const first = (await upload()).body.user.photo
+      const second = (await upload()).body.user.photo
+      expect(second).not.toBe(first)
+      expect((await call('GET', first.slice(4))).status).toBe(404)
+      expect((await call('GET', second.slice(4))).status).toBe(200)
+    })
+
+    it('is removed', async () => {
+      const url = (await upload()).body.user.photo
+      expect(await call('DELETE', '/me/photo')).toMatchObject({ status: 200, body: { user: { photo: '' } } })
+      expect((await call('GET', url.slice(4))).status).toBe(404)
+    })
+
+    it.each([
+      ['not a data URL', 'https://example.com/me.png'],
+      ['a type that is not allowed', `data:image/svg+xml;base64,${PNG}`],
+      ['bytes that are not the image type claimed', `data:image/jpeg;base64,${PNG}`],
+      ['text pretending to be a PNG', `data:image/png;base64,${Buffer.from('<script>').toString('base64')}`],
+    ])('refuses %s', async (_, photo) => {
+      expect(await upload(photo)).toMatchObject({ status: 400, body: { error: 'Larawang JPEG, PNG o WebP lang ang puwede' } })
+    })
+
+    it('refuses a photo that is too big', async () => {
+      const big = Buffer.concat([Buffer.from(PNG, 'base64'), Buffer.alloc(301 * 1024)]).toString('base64')
+      expect(await upload(`data:image/png;base64,${big}`)).toMatchObject({
+        status: 400,
+        body: { error: 'Hanggang 300 KB lang ang larawan' },
+      })
     })
   })
 

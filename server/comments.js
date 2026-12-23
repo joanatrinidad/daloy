@@ -11,11 +11,13 @@
 // the conversation), and goes when its card is deleted.
 //
 // Sent to the browser as:
-//   { id, cardId, body, createdAt, editedAt, author: { email, name } }
+//   { id, cardId, body, createdAt, editedAt, author: { email, name, photo } }
 // createdAt and editedAt are ISO dates; editedAt is null until it is changed.
-// author.name is the name on their account ('' if none).
+// author.name is the name on their account ('' if none); author.photo is the
+// URL of their profile photo ('' if none).
 
 import { randomUUID } from 'node:crypto'
+import { photoUrl } from './auth.js'
 import { CAN_OPEN, getCard } from './board.js'
 import { HttpError } from './errors.js'
 
@@ -31,13 +33,13 @@ function toComment(row) {
     body: row.body,
     createdAt: iso(row.created_at),
     editedAt: iso(row.edited_at),
-    author: { email: row.author_email, name: row.author_name },
+    author: { email: row.author_email, name: row.author_name, photo: photoUrl(row.author_photo_id) },
   }
 }
 
-// A comment row with its author's email and name
+// A comment row with its author's email, name and photo
 const COMMENT_SELECT = `
-  SELECT card_comments.*, users.email AS author_email, users.name AS author_name
+  SELECT card_comments.*, users.email AS author_email, users.name AS author_name, users.photo_id AS author_photo_id
   FROM card_comments JOIN users ON users.id = card_comments.user_id`
 
 const getComment = (db, id) => toComment(db.prepare(`${COMMENT_SELECT} WHERE card_comments.id = ?`).get(id))

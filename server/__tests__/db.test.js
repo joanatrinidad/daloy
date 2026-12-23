@@ -32,7 +32,7 @@ const tables = (db) =>
     .map((r) => r.name)
 const version = (db) => db.prepare('PRAGMA user_version').get().user_version
 // The version every file is brought up to
-const LATEST = 6
+const LATEST = 7
 
 describe('openDatabase', () => {
   it('sets up a new file with every table, without calling it an upgrade', () => {
@@ -123,6 +123,26 @@ describe('openDatabase', () => {
     expect(version(db)).toBe(LATEST)
     expect(db.prepare('SELECT email, name FROM users').all()).toEqual([{ email: 'a@b.co', name: '' }])
     expect(db.prepare('PRAGMA table_info(project_members)').all().map((c) => c.name)).toContain('name')
+    expect(onUpgrade).not.toHaveBeenCalled()
+  })
+
+  it('adds the photo columns to a file from before photos, keeping its accounts', () => {
+    // A database file as the version without profile photos left it
+    const old = open(path)
+    old.exec(`
+      ALTER TABLE users DROP COLUMN photo_id; ALTER TABLE users DROP COLUMN photo; ALTER TABLE users DROP COLUMN photo_type;
+      PRAGMA user_version = 6;
+    `)
+    old.prepare("INSERT INTO users (id, email, name, password_hash) VALUES ('u1', 'a@b.co', 'Ana', 'x')").run()
+    old.close()
+    opened = []
+
+    const onUpgrade = vi.fn()
+    const db = open(path, { onUpgrade })
+    expect(version(db)).toBe(LATEST)
+    expect(db.prepare('SELECT email, name, photo_id, photo, photo_type FROM users').all()).toEqual([
+      { email: 'a@b.co', name: 'Ana', photo_id: '', photo: null, photo_type: '' },
+    ])
     expect(onUpgrade).not.toHaveBeenCalled()
   })
 

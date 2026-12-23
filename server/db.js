@@ -11,6 +11,8 @@ export const DEFAULT_DB_PATH = fileURLToPath(new URL('./daloy.db', import.meta.u
 
 // users: one row per account. The password is never stored, only a hash of
 // it (see auth.js). Emails are saved in lowercase, so each can sign up once.
+// A profile photo is a small image the browser has already cut to a square;
+// it is served at /api/photos/<photo_id> (see app.js).
 //
 // sessions: one row per logged-in browser. The browser keeps a random token in
 // a cookie; only a hash of that token is stored here, so someone who reads
@@ -47,6 +49,9 @@ const SCHEMA = `
     email         TEXT NOT NULL UNIQUE,
     name          TEXT NOT NULL DEFAULT '',  -- what others see instead of the email; '' if not set
     password_hash TEXT NOT NULL,
+    photo_id      TEXT NOT NULL DEFAULT '',  -- random, new for every upload; '' if no photo
+    photo         BLOB,                      -- the image's bytes, NULL if no photo
+    photo_type    TEXT NOT NULL DEFAULT '',  -- e.g. 'image/jpeg'
     created_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
 
@@ -126,7 +131,8 @@ const SCHEMA = `
 //      so typed-in names from before are cleared
 //   5: names: users.name and project_members.name (new columns, '' at first)
 //   6: comments on cards (a new table; nothing else changes)
-const VERSION = 6
+//   7: profile photos: users.photo_id, photo and photo_type (new columns)
+const VERSION = 7
 
 // Adds a column to a table from an older file, unless it is already there
 function addColumn(db, table, column, definition) {
@@ -177,6 +183,9 @@ export function openDatabase(path = DEFAULT_DB_PATH, { onUpgrade = () => {} } = 
   // was raised without them (e.g. a server restarted halfway through an edit).
   addColumn(db, 'users', 'name', "TEXT NOT NULL DEFAULT ''")
   addColumn(db, 'project_members', 'name', "TEXT NOT NULL DEFAULT ''")
+  addColumn(db, 'users', 'photo_id', "TEXT NOT NULL DEFAULT ''")
+  addColumn(db, 'users', 'photo', 'BLOB')
+  addColumn(db, 'users', 'photo_type', "TEXT NOT NULL DEFAULT ''")
   return db
 }
 

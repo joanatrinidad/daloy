@@ -47,6 +47,10 @@ export const api = {
   register: (email, password, name = '') => request('POST', '/register', { email, password, name }),
   // Changes the logged-in user's name; answers { user }
   updateMe: (name) => request('PATCH', '/me', { name }),
+  // Sets the profile photo (a data: URL, see photo.js) or removes it; each
+  // answers { user }, whose photo is the URL to show it from ('' for none)
+  uploadPhoto: (photo) => request('PUT', '/me/photo', { photo }),
+  removePhoto: () => request('DELETE', '/me/photo'),
   // remember: false ends the login when the browser closes
   login: (email, password, remember = true) => request('POST', '/login', { email, password, remember }),
   logout: () => request('POST', '/logout'),
