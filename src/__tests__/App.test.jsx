@@ -534,6 +534,23 @@ describe('your profile photo', () => {
     expect(photoIn(screen.getByRole('button', { name: 'Iyong account (joana@example.com)' }))).toBe(URL_1)
   })
 
+  it('opens the file picker from the avatar, with a tooltip saying so', async () => {
+    api.me.mockResolvedValue({ user: { ...JOANA, photo: URL_1 } })
+    render(<App />)
+    const user = userEvent.setup()
+    const dialog = await openAccount(user)
+    const picker = within(dialog).getByLabelText('Pumili ng larawan')
+    const click = vi.spyOn(picker, 'click')
+
+    const avatar = within(dialog).getByRole('button', { name: 'Palitan ang larawan' })
+    // The tooltip names the action, not the person
+    expect(avatar.getAttribute('title')).toBe('Palitan ang larawan')
+    expect(avatar.querySelector('.avatar').hasAttribute('title')).toBe(false)
+
+    await user.click(avatar)
+    expect(click).toHaveBeenCalledOnce()
+  })
+
   it('is not saved when the window is cancelled', async () => {
     render(<App />)
     const user = userEvent.setup()

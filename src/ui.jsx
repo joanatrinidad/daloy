@@ -116,8 +116,9 @@ export function photoFor(members, email) {
 
 // A round picture of someone: their photo if they have one, else their
 // initials on a colour picked from their name. A photo that can't be loaded
-// shows the initials instead.
-export function Avatar({ name, photo = '', size = 24, active = false }) {
+// shows the initials instead. tip is its tooltip (the name by default);
+// null leaves it to whatever the avatar sits in.
+export function Avatar({ name, photo = '', size = 24, active = false, tip = name }) {
   const [failed, setFailed] = useState(null)
   if (!name) {
     return (
@@ -131,7 +132,7 @@ export function Avatar({ name, photo = '', size = 24, active = false }) {
   }
   if (photo && failed !== photo) {
     return (
-      <span className={`avatar has-photo${active ? ' active' : ''}`} style={{ width: size, height: size }} title={name}>
+      <span className={`avatar has-photo${active ? ' active' : ''}`} style={{ width: size, height: size }} title={tip ?? undefined}>
         <img src={photo} alt="" width={size} height={size} onError={() => setFailed(photo)} />
       </span>
     )
@@ -140,7 +141,7 @@ export function Avatar({ name, photo = '', size = 24, active = false }) {
     <span
       className={`avatar${active ? ' active' : ''}`}
       style={{ width: size, height: size, background: pastelFor(name), fontSize: size * 0.42 }}
-      title={name}
+      title={tip ?? undefined}
     >
       {initials(name)}
     </span>
@@ -242,6 +243,21 @@ export function TrashIcon({ size = 14 }) {
         strokeLinecap="round"
         strokeLinejoin="round"
       />
+    </svg>
+  )
+}
+
+export function CameraIcon({ size = 14 }) {
+  return (
+    <svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true">
+      <path
+        d="M2 5.5a1 1 0 0 1 1-1h2l1.2-1.5h3.6L11 4.5h2a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        strokeLinejoin="round"
+        fill="none"
+      />
+      <circle cx="8" cy="8.6" r="2.4" stroke="currentColor" strokeWidth="1.4" fill="none" />
     </svg>
   )
 }

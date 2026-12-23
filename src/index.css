@@ -360,10 +360,20 @@ input, select, textarea { font: inherit; color: inherit; }
 /* Profile photo, at the top of "Iyong account" */
 .photo-field { display: flex; align-items: center; gap: 16px; }
 .photo-field .avatar { box-shadow: var(--shadow-sm); }
+/* The avatar itself picks a photo: a camera shows over it on hover */
+.photo-avatar {
+  position: relative; flex: none; padding: 0; border: 0; border-radius: 999px;
+  background: none; cursor: pointer; line-height: 0;
+}
+.photo-overlay {
+  position: absolute; inset: 0; display: grid; place-items: center; border-radius: 999px;
+  background: rgba(0, 0, 0, 0.45); color: #fff; opacity: 0; transition: opacity 0.15s ease;
+}
+.photo-avatar:hover .photo-overlay,
+.photo-avatar:focus-visible .photo-overlay { opacity: 1; }
+.photo-avatar:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .photo-actions { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .photo-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
-.btn.photo-pick { border-color: var(--border-strong); background: transparent; color: var(--text); }
-.btn.photo-pick:hover { background: var(--hover); }
 /* One pill holding two buttons: the action, and a ✕ at its end */
 .split-btn {
   display: inline-flex; align-items: stretch; border: 1px solid transparent;

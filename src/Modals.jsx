@@ -6,6 +6,7 @@ import ProjectIcon, { PROJECT_ICONS, iconLabel } from './ProjectIcons'
 import { PRIORITIES, STATUSES, TYPES, deriveKey } from './store'
 import {
   Avatar,
+  CameraIcon,
   CloseIcon,
   ConfirmButton,
   PriorityIcon,
@@ -470,12 +471,20 @@ export function AccountModal({ user, onSave, onSavePhoto, onClose }) {
     <Modal title="Iyong account" onClose={onClose}>
       <form className="form" onSubmit={submit}>
         <div className="photo-field">
-          <Avatar name={name.trim() || user.email} photo={shown} size={72} />
+          <button
+            type="button"
+            className="photo-avatar"
+            title={shown ? 'Palitan ang larawan' : 'Mag-upload ng larawan'}
+            aria-label={shown ? 'Palitan ang larawan' : 'Mag-upload ng larawan'}
+            onClick={() => fileRef.current?.click()}
+          >
+            <Avatar name={name.trim() || user.email} photo={shown} size={72} tip={null} />
+            <span className="photo-overlay" aria-hidden="true">
+              <CameraIcon size={24} />
+            </span>
+          </button>
           <div className="photo-actions">
             <div className="photo-buttons">
-              <button type="button" className="btn small photo-pick" onClick={() => fileRef.current?.click()}>
-                {shown ? 'Palitan ang larawan' : 'Mag-upload ng larawan'}
-              </button>
               {shown && (
                 <button type="button" className="btn small ghost danger-text" onClick={() => setPhoto(null)}>
                   Alisin
