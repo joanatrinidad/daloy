@@ -51,6 +51,10 @@ export const api = {
   // answers { user }, whose photo is the URL to show it from ('' for none)
   uploadPhoto: (photo) => request('PUT', '/me/photo', { photo }),
   removePhoto: () => request('DELETE', '/me/photo'),
+  // Goes back to the previous photo (user.previousPhoto); answers { user }
+  restorePhoto: () => request('POST', '/me/photo/restore'),
+  // Back to the initials icon, keeping the photo as the previous one; answers { user }
+  hidePhoto: () => request('POST', '/me/photo/hide'),
   // remember: false ends the login when the browser closes
   login: (email, password, remember = true) => request('POST', '/login', { email, password, remember }),
   logout: () => request('POST', '/logout'),

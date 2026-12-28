@@ -360,7 +360,7 @@ input, select, textarea { font: inherit; color: inherit; }
 /* Profile photo, at the top of "Iyong account" */
 .photo-field { display: flex; align-items: center; gap: 16px; }
 .photo-field .avatar { box-shadow: var(--shadow-sm); }
-/* The avatar itself picks a photo: a camera shows over it on hover */
+/* The avatar itself opens the photo choices: a camera shows over it on hover */
 .photo-avatar {
   position: relative; flex: none; padding: 0; border: 0; border-radius: 999px;
   background: none; cursor: pointer; line-height: 0;
@@ -374,6 +374,21 @@ input, select, textarea { font: inherit; color: inherit; }
 .photo-avatar:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .photo-actions { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .photo-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+/* The current and previous photo, and a tile for uploading another */
+.photo-choices { display: flex; flex-wrap: wrap; gap: 8px; }
+.photo-choice {
+  display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 92px; padding: 10px 8px 8px;
+  border: 0; border-radius: var(--radius); background: none; color: var(--text-muted);
+  font-size: 0.8125rem; font-weight: 600; cursor: pointer; transition: background 0.15s;
+}
+.photo-choice:hover { background: var(--hover); color: var(--text); }
+.photo-choice:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.photo-choice[aria-pressed='true'] { color: var(--text); }
+.photo-choice[aria-pressed='true'] .avatar { box-shadow: 0 0 0 2px var(--bg-base), 0 0 0 4px var(--accent); }
+.photo-upload {
+  display: grid; place-items: center; width: 64px; height: 64px; border-radius: 999px;
+  border: 1px dashed var(--border-strong);
+}
 /* One pill holding two buttons: the action, and a ✕ at its end */
 .split-btn {
   display: inline-flex; align-items: stretch; border: 1px solid transparent;

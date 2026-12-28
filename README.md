@@ -70,10 +70,12 @@ Older versions saved the board in the browser. If the app finds one after you lo
 | POST | `/api/register` | Make an account and log in: `{ email, password }` (8+ characters) |
 | POST | `/api/login` | Log in: `{ email, password }` |
 | POST | `/api/logout` | Log out this browser |
-| GET | `/api/me` | Who is logged in: `{ user: { id, email, name, photo } }` |
-| PUT | `/api/me/photo` | Set your profile photo: `{ photo }`, a `data:` URL of a JPEG, PNG or WebP up to 300 KB |
-| DELETE | `/api/me/photo` | Remove your profile photo |
-| GET | `/api/photos/:id` | A profile photo, from the `photo` URL of a user, member or comment author |
+| GET | `/api/me` | Who is logged in: `{ user: { id, email, name, photo, previousPhoto } }` |
+| PUT | `/api/me/photo` | Set your profile photo: `{ photo }`, a `data:` URL of a JPEG, PNG or WebP up to 300 KB. The one it replaces is kept as `previousPhoto` |
+| POST | `/api/me/photo/restore` | Go back to your previous photo; it swaps places with the current one |
+| POST | `/api/me/photo/hide` | Go back to the initials icon; your photo is kept as `previousPhoto` |
+| DELETE | `/api/me/photo` | Remove your profile photo (the previous one stays) |
+| GET | `/api/photos/:id` | A profile photo, from the `photo` URL of a user, member or comment author. A `previousPhoto` only opens for its owner |
 | POST | `/api/forgot-password` | Email a reset link: `{ email }`. Answers 204 whether or not an account uses the email |
 | POST | `/api/reset-password` | Choose a new password with the link's token and log in: `{ token, password }` |
 | GET | `/api/projects` | All projects with their columns and cards |

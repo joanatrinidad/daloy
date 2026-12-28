@@ -12,7 +12,8 @@ export const DEFAULT_DB_PATH = fileURLToPath(new URL('./daloy.db', import.meta.u
 // users: one row per account. The password is never stored, only a hash of
 // it (see auth.js). Emails are saved in lowercase, so each can sign up once.
 // A profile photo is a small image the browser has already cut to a square;
-// it is served at /api/photos/<photo_id> (see app.js).
+// it is served at /api/photos/<photo_id> (see app.js). The photo before it is
+// kept in the previous_ columns, so its owner can go back to it.
 //
 // sessions: one row per logged-in browser. The browser keeps a random token in
 // a cookie; only a hash of that token is stored here, so someone who reads
@@ -52,6 +53,9 @@ const SCHEMA = `
     photo_id      TEXT NOT NULL DEFAULT '',  -- random, new for every upload; '' if no photo
     photo         BLOB,                      -- the image's bytes, NULL if no photo
     photo_type    TEXT NOT NULL DEFAULT '',  -- e.g. 'image/jpeg'
+    previous_photo_id   TEXT NOT NULL DEFAULT '',  -- the photo before this one, same as above
+    previous_photo      BLOB,
+    previous_photo_type TEXT NOT NULL DEFAULT '',
     created_at    TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
   );
 
@@ -132,7 +136,8 @@ const SCHEMA = `
 //   5: names: users.name and project_members.name (new columns, '' at first)
 //   6: comments on cards (a new table; nothing else changes)
 //   7: profile photos: users.photo_id, photo and photo_type (new columns)
-const VERSION = 7
+//   8: the photo before it: users.previous_photo_id and so on (new columns)
+const VERSION = 8
 
 // Adds a column to a table from an older file, unless it is already there
 function addColumn(db, table, column, definition) {
@@ -186,6 +191,9 @@ export function openDatabase(path = DEFAULT_DB_PATH, { onUpgrade = () => {} } = 
   addColumn(db, 'users', 'photo_id', "TEXT NOT NULL DEFAULT ''")
   addColumn(db, 'users', 'photo', 'BLOB')
   addColumn(db, 'users', 'photo_type', "TEXT NOT NULL DEFAULT ''")
+  addColumn(db, 'users', 'previous_photo_id', "TEXT NOT NULL DEFAULT ''")
+  addColumn(db, 'users', 'previous_photo', 'BLOB')
+  addColumn(db, 'users', 'previous_photo_type', "TEXT NOT NULL DEFAULT ''")
   return db
 }
 

@@ -32,7 +32,7 @@ const tables = (db) =>
     .map((r) => r.name)
 const version = (db) => db.prepare('PRAGMA user_version').get().user_version
 // The version every file is brought up to
-const LATEST = 7
+const LATEST = 8
 
 describe('openDatabase', () => {
   it('sets up a new file with every table, without calling it an upgrade', () => {
@@ -144,6 +144,24 @@ describe('openDatabase', () => {
       { email: 'a@b.co', name: 'Ana', photo_id: '', photo: null, photo_type: '' },
     ])
     expect(onUpgrade).not.toHaveBeenCalled()
+  })
+
+  it('adds the previous photo columns to a file from before them, keeping the photo', () => {
+    const old = open(path)
+    old.exec(`
+      ALTER TABLE users DROP COLUMN previous_photo_id; ALTER TABLE users DROP COLUMN previous_photo;
+      ALTER TABLE users DROP COLUMN previous_photo_type;
+      PRAGMA user_version = 7;
+    `)
+    old.prepare("INSERT INTO users (id, email, password_hash, photo_id) VALUES ('u1', 'a@b.co', 'x', 'pic')").run()
+    old.close()
+    opened = []
+
+    const db = open(path)
+    expect(version(db)).toBe(LATEST)
+    expect(db.prepare('SELECT photo_id, previous_photo_id, previous_photo, previous_photo_type FROM users').all()).toEqual([
+      { photo_id: 'pic', previous_photo_id: '', previous_photo: null, previous_photo_type: '' },
+    ])
   })
 
   it('adds the comments table to a file from before comments, keeping its cards', () => {

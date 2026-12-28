@@ -54,6 +54,8 @@ describe('api', () => {
     ['updateMe', ['Ana'], 'PATCH', '/api/me', { name: 'Ana' }],
     ['uploadPhoto', ['data:image/jpeg;base64,AAAA'], 'PUT', '/api/me/photo', { photo: 'data:image/jpeg;base64,AAAA' }],
     ['removePhoto', [], 'DELETE', '/api/me/photo', undefined],
+    ['restorePhoto', [], 'POST', '/api/me/photo/restore', undefined],
+    ['hidePhoto', [], 'POST', '/api/me/photo/hide', undefined],
     ['inviteMember', ['p1', 'a@b.co', 'Ana'], 'POST', '/api/projects/p1/members', { email: 'a@b.co', name: 'Ana' }],
     ['renameMember', ['p1', 'm1', 'Ana'], 'PATCH', '/api/projects/p1/members/m1', { name: 'Ana' }],
     ['login', ['a@b.co', 'secret12'], 'POST', '/api/login', { email: 'a@b.co', password: 'secret12', remember: true }],

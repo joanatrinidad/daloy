@@ -7,7 +7,7 @@ import { api } from './api'
 //           forgotPassword, resetPassword, updateName, updatePhoto, logout,
 //           sessionEnded }
 //   status  'checking'  asking the server (on first load)
-//           'signedIn'  user is { id, email, name, photo }
+//           'signedIn'  user is { id, email, name, photo, previousPhoto }
 //           'signedOut' show the login screen; notice may say why
 //           'offline'   the server couldn't be reached; offlineReason says why
 //
@@ -61,8 +61,17 @@ export function useAuth() {
     register: async (email, password, name = '') => signedIn(await api.register(email, password, name)),
     // Changes the name others see; throws an ApiError the form shows
     updateName: async (name) => setUser((await api.updateMe(name)).user),
-    // Sets the profile photo (a data: URL), or removes it when photo is null
-    updatePhoto: async (photo) => setUser((await (photo ? api.uploadPhoto(photo) : api.removePhoto())).user),
+    // Sets the profile photo: a data: URL uploads a new one, user.previousPhoto
+    // goes back to that one, '' goes back to the initials icon (the photo is
+    // kept as the previous one), and null deletes the photo
+    updatePhoto: async (photo) => {
+      const save = () => {
+        if (photo === null) return api.removePhoto()
+        if (photo === '') return api.hidePhoto()
+        return photo === user.previousPhoto ? api.restorePhoto() : api.uploadPhoto(photo)
+      }
+      setUser((await save()).user)
+    },
     forgotPassword: (email) => api.forgotPassword(email),
     resetPassword: async (token, password) => signedIn(await api.resetPassword(token, password)),
     logout: async () => {

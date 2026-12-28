@@ -29,11 +29,13 @@ import {
   deleteExpiredSessions,
   endSession,
   findPhoto,
+  hideUserPhoto,
   findUserByLogin,
   finishPasswordReset,
   readCookie,
   requireUser,
   setUserName,
+  restoreUserPhoto,
   setUserPhoto,
   startPasswordReset,
   startSession,
@@ -207,22 +209,37 @@ export function createApp(db, { mailer = consoleMailer, appUrl = 'http://localho
   })
 
   // Upload a profile photo: body { photo } (a data: URL of a JPEG, PNG or
-  // WebP). Replaces the old one. { user }, whose photo is the new one's URL.
+  // WebP). The one it replaces is kept as the previous photo. { user }, whose
+  // photo is the new one's URL.
   app.put('/api/me/photo', auth, (req, res) => {
     res.json({ user: setUserPhoto(db, req.user.id, parsePhoto(req.body)) })
   })
 
-  // Remove the profile photo. { user }
+  // Go back to the previous photo, which swaps places with the current one.
+  // 404 when there is none. { user }
+  app.post('/api/me/photo/restore', auth, (req, res) => {
+    const user = restoreUserPhoto(db, req.user.id)
+    if (!user) throw notFound('larawan')
+    res.json({ user })
+  })
+
+  // Show the initials icon instead; the photo becomes the previous one. { user }
+  app.post('/api/me/photo/hide', auth, (req, res) => {
+    res.json({ user: hideUserPhoto(db, req.user.id) })
+  })
+
+  // Delete the profile photo for good; the previous one stays. { user }
   app.delete('/api/me/photo', auth, (req, res) => {
     res.json({ user: setUserPhoto(db, req.user.id, null) })
   })
 
   // A profile photo, from the photo URL in a user, member or comment author.
   // Needs a login. The id is random and only handed to people who share a
-  // project with the photo's owner, so it can't be guessed. A new upload gets
+  // project with the photo's owner, so it can't be guessed. A previous photo is
+  // only served to its owner. A new upload gets
   // a new id, so the browser may keep this one for good.
   app.get('/api/photos/:id', auth, (req, res) => {
-    const photo = findPhoto(db, req.params.id)
+    const photo = findPhoto(db, req.params.id, req.user.id)
     if (!photo) throw notFound('larawan')
     res.set({
       'Content-Type': photo.type,

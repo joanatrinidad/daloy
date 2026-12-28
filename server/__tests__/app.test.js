@@ -82,6 +82,8 @@ describe('without logging in', () => {
     ['PATCH', '/me', { name: 'X' }],
     ['PUT', '/me/photo', { photo: 'data:image/png;base64,AAAA' }],
     ['DELETE', '/me/photo'],
+    ['POST', '/me/photo/restore'],
+    ['POST', '/me/photo/hide'],
     ['GET', '/photos/k1'],
     ['PATCH', '/projects/p1/members/m1', { name: 'X' }],
     ['GET', '/cards/c1/comments'],
@@ -720,12 +722,53 @@ describe('with a logged-in user', () => {
       expect(comment.author.photo).toBe(url)
     })
 
-    it('gets a new address when replaced, and the old one stops working', async () => {
+    it('gets a new address when replaced, and only its owner can still open the old one', async () => {
+      const first = (await upload()).body.user.photo
+      const { photo: second, previousPhoto } = (await upload()).body.user
+      expect(second).not.toBe(first)
+      expect(previousPhoto).toBe(first)
+      expect((await call('GET', first.slice(4))).status).toBe(200)
+      expect((await call('GET', second.slice(4))).status).toBe(200)
+      const mika = await signedUp('mika@example.com')
+      expect((await mika('GET', first.slice(4))).status).toBe(404)
+
+      // Only one previous photo is kept
+      await upload()
+      expect((await call('GET', first.slice(4))).status).toBe(404)
+    })
+
+    it('swaps with the previous one when restored', async () => {
       const first = (await upload()).body.user.photo
       const second = (await upload()).body.user.photo
-      expect(second).not.toBe(first)
-      expect((await call('GET', first.slice(4))).status).toBe(404)
-      expect((await call('GET', second.slice(4))).status).toBe(200)
+      expect(await call('POST', '/me/photo/restore')).toMatchObject({
+        status: 200,
+        body: { user: { photo: first, previousPhoto: second } },
+      })
+      expect((await call('GET', '/me')).body.user).toMatchObject({ photo: first, previousPhoto: second })
+    })
+
+    it('is kept as the previous one when hidden, and can be restored', async () => {
+      const { photo } = (await upload()).body.user
+      const hidden = { status: 200, body: { user: { photo: '', previousPhoto: photo } } }
+      expect(await call('POST', '/me/photo/hide')).toMatchObject(hidden)
+      // Hiding again changes nothing
+      expect(await call('POST', '/me/photo/hide')).toMatchObject(hidden)
+      expect((await call('POST', '/me/photo/restore')).body.user).toMatchObject({ photo, previousPhoto: '' })
+    })
+
+    it('can not be restored without a previous one', async () => {
+      const { photo } = (await upload()).body.user
+      expect((await call('POST', '/me/photo/restore')).status).toBe(404)
+      expect((await call('GET', '/me')).body.user.photo).toBe(photo)
+    })
+
+    it('keeps the previous one when the current one is removed, or uploaded after that', async () => {
+      const first = (await upload()).body.user.photo
+      await upload()
+      expect((await call('DELETE', '/me/photo')).body.user).toMatchObject({ photo: '', previousPhoto: first })
+      expect((await upload()).body.user.previousPhoto).toBe(first)
+      await call('DELETE', '/me/photo')
+      expect((await call('POST', '/me/photo/restore')).body.user).toMatchObject({ photo: first, previousPhoto: '' })
     })
 
     it('is removed', async () => {

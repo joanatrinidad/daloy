@@ -67,11 +67,18 @@ const getDummyHash = async () => (dummyHash ??= await hashPassword('not a real p
 export const photoUrl = (photoId) => (photoId ? `/api/photos/${photoId}` : '')
 
 // The users columns publicUser needs (not the photo's bytes)
-const USER_COLUMNS = 'users.id, users.email, users.name, users.photo_id'
+const USER_COLUMNS = 'users.id, users.email, users.name, users.photo_id, users.previous_photo_id'
 
 // What the browser gets to know about a user. name is '' until they set one;
-// photo is '' until they upload one.
-const publicUser = (row) => ({ id: row.id, email: row.email, name: row.name, photo: photoUrl(row.photo_id) })
+// photo is '' until they upload one, previousPhoto until they replace it.
+// Only ever sent to the user themselves.
+const publicUser = (row) => ({
+  id: row.id,
+  email: row.email,
+  name: row.name,
+  photo: photoUrl(row.photo_id),
+  previousPhoto: photoUrl(row.previous_photo_id),
+})
 
 const getUser = (db, userId) => publicUser(db.prepare(`SELECT ${USER_COLUMNS} FROM users WHERE id = ?`).get(userId))
 
@@ -88,7 +95,7 @@ export async function createUser(db, { email, password, name = '' }) {
     if (/UNIQUE/.test(err.message)) throw new HttpError(409, 'May account na ang email na ito. Mag-log in na lang?')
     throw err
   }
-  return { id, email, name, photo: '' }
+  return { id, email, name, photo: '', previousPhoto: '' }
 }
 
 // Changes the name others see. Returns the updated user.
@@ -97,27 +104,63 @@ export function setUserName(db, userId, name) {
   return getUser(db, userId)
 }
 
-// Sets the profile photo ({ bytes, type } from validate.js), or removes it
-// when photo is null. Returns the updated user.
+// Sets the profile photo ({ bytes, type } from validate.js) and keeps the one
+// it replaces as the previous photo. null deletes the current photo for good,
+// leaving the previous one as it is. Returns the updated user.
 export function setUserPhoto(db, userId, photo) {
   if (photo) {
-    db.prepare('UPDATE users SET photo_id = ?, photo = ?, photo_type = ? WHERE id = ?').run(
-      randomUUID(),
-      photo.bytes,
-      photo.type,
-      userId,
-    )
+    // In an UPDATE, the right-hand sides are the values from before it.
+    // With no current photo there is nothing to keep, so the previous stays.
+    db.prepare(
+      `UPDATE users SET
+         previous_photo_id   = CASE WHEN photo_id = '' THEN previous_photo_id   ELSE photo_id   END,
+         previous_photo      = CASE WHEN photo_id = '' THEN previous_photo      ELSE photo      END,
+         previous_photo_type = CASE WHEN photo_id = '' THEN previous_photo_type ELSE photo_type END,
+         photo_id = ?, photo = ?, photo_type = ?
+       WHERE id = ?`,
+    ).run(randomUUID(), photo.bytes, photo.type, userId)
   } else {
     db.prepare("UPDATE users SET photo_id = '', photo = NULL, photo_type = '' WHERE id = ?").run(userId)
   }
   return getUser(db, userId)
 }
 
-// { bytes, type } of the photo with this id, or null
-export function findPhoto(db, photoId) {
+// Goes back to the previous photo; the current one, if any, becomes the
+// previous. Returns the updated user, or null when there is no previous photo.
+export function restoreUserPhoto(db, userId) {
+  const { changes } = db
+    .prepare(
+      `UPDATE users SET
+         photo_id = previous_photo_id, photo = previous_photo, photo_type = previous_photo_type,
+         previous_photo_id = photo_id, previous_photo = photo, previous_photo_type = photo_type
+       WHERE id = ? AND previous_photo_id <> ''`,
+    )
+    .run(userId)
+  return changes ? getUser(db, userId) : null
+}
+
+// Goes back to the initials icon, keeping the current photo as the previous
+// one. Without a current photo nothing changes. Returns the updated user.
+export function hideUserPhoto(db, userId) {
+  db.prepare(
+    `UPDATE users SET
+       previous_photo_id = photo_id, previous_photo = photo, previous_photo_type = photo_type,
+       photo_id = '', photo = NULL, photo_type = ''
+     WHERE id = ? AND photo_id <> ''`,
+  ).run(userId)
+  return getUser(db, userId)
+}
+
+// { bytes, type } of the photo with this id, or null. A previous photo is
+// only found for its owner (userId); others can no longer see it.
+export function findPhoto(db, photoId, userId) {
   if (!photoId) return null
-  const row = db.prepare('SELECT photo, photo_type FROM users WHERE photo_id = ?').get(photoId)
-  return row?.photo ? { bytes: Buffer.from(row.photo), type: row.photo_type } : null
+  const row =
+    db.prepare('SELECT photo AS bytes, photo_type AS type FROM users WHERE photo_id = ?').get(photoId) ??
+    db
+      .prepare('SELECT previous_photo AS bytes, previous_photo_type AS type FROM users WHERE previous_photo_id = ? AND id = ?')
+      .get(photoId, userId)
+  return row?.bytes ? { bytes: Buffer.from(row.bytes), type: row.type } : null
 }
 
 // The user, or null if the email or password is wrong

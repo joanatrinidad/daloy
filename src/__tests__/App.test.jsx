@@ -35,6 +35,8 @@ vi.mock('../api', async (importOriginal) => {
       updateMe: fn(),
       uploadPhoto: fn(),
       removePhoto: fn(),
+      restorePhoto: fn(),
+      hidePhoto: fn(),
       inviteMember: fn(),
       renameMember: fn(),
       resendInvite: fn(),
@@ -500,6 +502,7 @@ describe('your name', () => {
 describe('your profile photo', () => {
   const NEW = 'data:image/jpeg;base64,AAAA'
   const URL_1 = '/api/photos/one'
+  const URL_2 = '/api/photos/two'
   const file = () => new File(['x'], 'me.png', { type: 'image/png' })
 
   beforeEach(() => {
@@ -534,17 +537,107 @@ describe('your profile photo', () => {
     expect(photoIn(screen.getByRole('button', { name: 'Iyong account (joana@example.com)' }))).toBe(URL_1)
   })
 
-  it('opens the file picker from the avatar, with a tooltip saying so', async () => {
+  it('offers the current and previous photo and an upload when the avatar is clicked', async () => {
+    const before = { ...JOANA, name: '', photo: URL_1, previousPhoto: URL_2 }
+    const after = { ...before, photo: URL_2, previousPhoto: URL_1 }
+    api.me.mockResolvedValue({ user: before })
+    api.restorePhoto.mockResolvedValue({ user: after })
+    api.updateMe.mockResolvedValue({ user: after })
+    render(<App />)
+    const user = userEvent.setup()
+    const dialog = await openAccount(user)
+    const button = (name) => within(dialog).getByRole('button', { name })
+    expect(within(dialog).queryByRole('button', { name: 'Nakaraan' })).toBeNull()
+
+    await user.click(button('Palitan ang larawan'))
+    expect(photoIn(button('Kasalukuyan'))).toBe(URL_1)
+    expect(photoIn(button('Nakaraan'))).toBe(URL_2)
+    expect(button('Kasalukuyan').getAttribute('aria-pressed')).toBe('true')
+    // Only the choices are on screen, with a way back
+    expect(within(dialog).queryByLabelText(/^Pangalan/)).toBeNull()
+    expect(within(dialog).queryByRole('button', { name: 'I-save' })).toBeNull()
+
+    const click = vi.spyOn(within(dialog).getByLabelText('Pumili ng larawan'), 'click')
+    await user.click(button('Mag-upload'))
+    expect(click).toHaveBeenCalledOnce()
+
+    await user.click(button('Nakaraan'))
+    expect(button('Nakaraan').getAttribute('aria-pressed')).toBe('true')
+    await user.click(button('Bumalik'))
+    expect(photoIn(button('Palitan ang larawan'))).toBe(URL_2)
+    expect(api.restorePhoto).not.toHaveBeenCalled()
+    await user.click(button('I-save'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(api.restorePhoto).toHaveBeenCalledOnce()
+    expect(api.uploadPhoto).not.toHaveBeenCalled()
+    expect(photoIn(screen.getByRole('button', { name: 'Iyong account (joana@example.com)' }))).toBe(URL_2)
+  })
+
+  it('can go back to the original icon, which keeps the photo', async () => {
+    const after = { ...JOANA, name: '', photo: '', previousPhoto: URL_1 }
+    api.me.mockResolvedValue({ user: { ...JOANA, name: '', photo: URL_1 } })
+    api.hidePhoto.mockResolvedValue({ user: after })
+    api.updateMe.mockResolvedValue({ user: after })
+    render(<App />)
+    const user = userEvent.setup()
+    const dialog = await openAccount(user)
+    const button = (name) => within(dialog).getByRole('button', { name })
+    await user.click(button('Palitan ang larawan'))
+    expect(button('Orihinal').textContent).toBe('JOrihinal') // the initial, then the label
+    await user.click(button('Orihinal'))
+    expect(button('Orihinal').getAttribute('aria-pressed')).toBe('true')
+    await user.click(button('Bumalik'))
+    expect(photoIn(dialog)).toBeUndefined()
+    await user.click(button('I-save'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(api.hidePhoto).toHaveBeenCalledOnce()
+    expect(api.removePhoto).not.toHaveBeenCalled()
+  })
+
+  it('keeps a typed name while choosing a photo, and says there why a file can not be used', async () => {
+    api.me.mockResolvedValue({ user: { ...JOANA, name: '', photo: URL_1 } })
+    preparePhoto.mockRejectedValueOnce(new Error('Hindi mabuksan ang larawang ito'))
+    render(<App />)
+    const user = userEvent.setup()
+    const dialog = await openAccount(user)
+    await user.type(within(dialog).getByLabelText(/^Pangalan/), 'Joana')
+    await user.click(within(dialog).getByRole('button', { name: 'Palitan ang larawan' }))
+    await user.upload(within(dialog).getByLabelText('Pumili ng larawan'), file())
+    expect(within(dialog).getByRole('alert').textContent).toBe('Hindi mabuksan ang larawang ito')
+    await user.click(within(dialog).getByRole('button', { name: 'Bumalik' }))
+    expect(within(dialog).getByLabelText(/^Pangalan/).value).toBe('Joana')
+  })
+
+  it('can go back to the current photo after choosing a new file, saving no photo', async () => {
     api.me.mockResolvedValue({ user: { ...JOANA, photo: URL_1 } })
+    api.updateMe.mockResolvedValue({ user: { ...JOANA, photo: URL_1 } })
+    render(<App />)
+    const user = userEvent.setup()
+    const dialog = await openAccount(user)
+    const button = (name) => within(dialog).getByRole('button', { name })
+    await user.click(button('Palitan ang larawan'))
+    await user.upload(within(dialog).getByLabelText('Pumili ng larawan'), file())
+    expect(button('Bago').getAttribute('aria-pressed')).toBe('true')
+
+    await user.click(button('Kasalukuyan'))
+    await user.click(button('Bumalik'))
+    expect(photoIn(button('Palitan ang larawan'))).toBe(URL_1)
+    await user.click(button('I-save'))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(api.uploadPhoto).not.toHaveBeenCalled()
+    expect(api.removePhoto).not.toHaveBeenCalled()
+  })
+
+  it('opens the file picker straight from the avatar when there is no photo, with a tooltip saying so', async () => {
     render(<App />)
     const user = userEvent.setup()
     const dialog = await openAccount(user)
     const picker = within(dialog).getByLabelText('Pumili ng larawan')
     const click = vi.spyOn(picker, 'click')
 
-    const avatar = within(dialog).getByRole('button', { name: 'Palitan ang larawan' })
+    const avatar = within(dialog).getByRole('button', { name: 'Mag-upload ng larawan' })
     // The tooltip names the action, not the person
-    expect(avatar.getAttribute('title')).toBe('Palitan ang larawan')
+    expect(avatar.getAttribute('title')).toBe('Mag-upload ng larawan')
     expect(avatar.querySelector('.avatar').hasAttribute('title')).toBe(false)
 
     await user.click(avatar)

@@ -222,8 +222,9 @@ function LogoutIcon() {
 // logging in; the project is joined once the board has loaded.
 // onInviteHandled: called when it has been used, so it is used only once.
 // onUpdateName(name): saves the user's new name; rejects with the reason.
-// onUpdatePhoto(photo): saves a new profile photo (a data: URL), or removes
-// it when photo is null; rejects with the reason.
+// onUpdatePhoto(photo): saves a new profile photo (a data: URL), goes back to
+// the previous one (user.previousPhoto) or the initials icon (''), or deletes
+// it (null); rejects with the reason.
 function Workspace({
   user,
   theme,

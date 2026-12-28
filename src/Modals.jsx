@@ -426,17 +426,28 @@ export function ProjectModal({ project, takenKeys, onSave, onDelete, onClose }) 
 // The logged-in user's own account: the photo and name everyone sees instead
 // of their email. Nothing is saved until I-save. onSave(name) and
 // onSavePhoto(photo) return promises that reject with the server's reason;
-// onSavePhoto gets a data: URL, or null to remove the photo, and is only
-// called when the photo was changed.
+// onSavePhoto gets a data: URL, user.previousPhoto to go back to that one, ''
+// for the initials icon, or null to delete the photo, and is only called when
+// the photo was changed.
 export function AccountModal({ user, onSave, onSavePhoto, onClose }) {
   const [name, setName] = useState(user.name ?? '')
-  // undefined: unchanged; null: removed; a data: URL: the new one
+  // undefined: unchanged; null: deleted; '': the initials icon; else the URL picked
   const [photo, setPhoto] = useState(undefined)
+  const [uploaded, setUploaded] = useState('') // a data: URL, not saved yet
+  const [choosing, setChoosing] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const fileRef = useRef(null)
 
-  const shown = photo === undefined ? user.photo : photo || ''
+  const shown = (photo === undefined ? user.photo : photo) || ''
+  const photos = [
+    { url: uploaded, label: 'Bago' },
+    { url: user.photo, label: 'Kasalukuyan' },
+    { url: user.previousPhoto, label: 'Nakaraan' },
+  ].filter((c) => c.url)
+  const choices = [...photos, { url: '', label: 'Orihinal' }]
+  const avatarLabel = photos.length ? 'Palitan ang larawan' : 'Mag-upload ng larawan'
+  const pickFile = () => fileRef.current?.click()
 
   const choose = async (e) => {
     const file = e.target.files?.[0]
@@ -444,7 +455,9 @@ export function AccountModal({ user, onSave, onSavePhoto, onClose }) {
     if (!file) return
     setError(null)
     try {
-      setPhoto(await preparePhoto(file))
+      const url = await preparePhoto(file)
+      setUploaded(url)
+      setPhoto(url)
     } catch (err) {
       setError(err.message)
     }
@@ -458,6 +471,7 @@ export function AccountModal({ user, onSave, onSavePhoto, onClose }) {
       if (photo !== undefined) {
         await onSavePhoto(photo)
         setPhoto(undefined) // saved: user.photo is the new one now
+        setUploaded('')
       }
       await onSave(name.trim())
       onClose()
@@ -467,16 +481,74 @@ export function AccountModal({ user, onSave, onSavePhoto, onClose }) {
     }
   }
 
+  const fileInput = (
+    <input
+      ref={fileRef}
+      type="file"
+      accept={PHOTO_ACCEPT}
+      hidden
+      aria-label="Pumili ng larawan"
+      onChange={choose}
+    />
+  )
+  const errorNote = error && (
+    <p className="error" role="alert">
+      {error}
+    </p>
+  )
+
+  // Only the photo choices, in place of the form. What is picked here is
+  // saved with the rest, by I-save.
+  if (choosing) {
+    return (
+      <Modal title="Larawan sa profile" onClose={onClose}>
+        <div className="form">
+          {fileInput}
+          <div className="photo-choices" role="group" aria-label="Mga larawan">
+            {choices.map(({ url, label }) => (
+              <button
+                key={label}
+                type="button"
+                className="photo-choice"
+                aria-label={label}
+                aria-pressed={shown === url}
+                onClick={() => setPhoto(url === (user.photo || '') ? undefined : url)}
+              >
+                <Avatar name={name.trim() || user.email} photo={url} size={64} tip={null} />
+                <span>{label}</span>
+              </button>
+            ))}
+            <button type="button" className="photo-choice" onClick={pickFile}>
+              <span className="photo-upload">
+                <CameraIcon size={22} />
+              </span>
+              <span>Mag-upload</span>
+            </button>
+          </div>
+          {errorNote}
+          <div className="modal-foot">
+            <span className="spacer" />
+            <button type="button" className="btn primary" autoFocus onClick={() => setChoosing(false)}>
+              Bumalik
+            </button>
+          </div>
+        </div>
+      </Modal>
+    )
+  }
+
   return (
     <Modal title="Iyong account" onClose={onClose}>
       <form className="form" onSubmit={submit}>
+        {fileInput}
         <div className="photo-field">
           <button
             type="button"
             className="photo-avatar"
-            title={shown ? 'Palitan ang larawan' : 'Mag-upload ng larawan'}
-            aria-label={shown ? 'Palitan ang larawan' : 'Mag-upload ng larawan'}
-            onClick={() => fileRef.current?.click()}
+            title={avatarLabel}
+            aria-label={avatarLabel}
+            // With no photo to choose from, go straight to the file picker
+            onClick={() => (photos.length ? setChoosing(true) : pickFile())}
           >
             <Avatar name={name.trim() || user.email} photo={shown} size={72} tip={null} />
             <span className="photo-overlay" aria-hidden="true">
@@ -493,14 +565,6 @@ export function AccountModal({ user, onSave, onSavePhoto, onClose }) {
             </div>
             <small className="muted">JPEG, PNG, WebP o GIF. Gagawin itong parisukat.</small>
           </div>
-          <input
-            ref={fileRef}
-            type="file"
-            accept={PHOTO_ACCEPT}
-            hidden
-            aria-label="Pumili ng larawan"
-            onChange={choose}
-          />
         </div>
         <label className="field">
           <span>Pangalan</span>
@@ -511,11 +575,7 @@ export function AccountModal({ user, onSave, onSavePhoto, onClose }) {
           <span>Email</span>
           <input value={user.email} disabled />
         </label>
-        {error && (
-          <p className="error" role="alert">
-            {error}
-          </p>
-        )}
+        {errorNote}
         <div className="modal-foot">
           <span className="spacer" />
           <button type="button" className="btn ghost" onClick={onClose}>
