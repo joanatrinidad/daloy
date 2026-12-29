@@ -150,6 +150,48 @@ describe('logging in and out', () => {
   })
 })
 
+describe('the browser tab title', () => {
+  it('follows the login screens, then the open project, then logging out', async () => {
+    api.me.mockRejectedValue(notLoggedIn())
+    api.login.mockResolvedValue({ user: JOANA })
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Maligayang pagbabalik' })
+    expect(document.title).toBe('Mag-log in · Daloy')
+
+    const user = userEvent.setup()
+    await user.click(screen.getByRole('button', { name: 'Gumawa ng account' }))
+    expect(document.title).toBe('Gumawa ng account · Daloy')
+    await user.click(screen.getByRole('button', { name: 'Mag-log in' }))
+    await user.click(screen.getByRole('button', { name: 'Nakalimutan ang password?' }))
+    expect(document.title).toBe('Nakalimutan ang password · Daloy')
+    await user.click(screen.getByRole('button', { name: 'Mag-log in' }))
+
+    await user.type(screen.getByLabelText('Email'), 'joana@example.com')
+    await user.type(screen.getByLabelText(/^Password/), 'correct horse')
+    await user.click(screen.getByRole('button', { name: 'Mag-log in' }))
+    await screen.findByRole('heading', { name: 'Midnight Plans' })
+    expect(document.title).toBe('Midnight Plans · Daloy')
+
+    await user.click(screen.getByRole('button', { name: 'Mag-log out (joana@example.com)' }))
+    await screen.findByRole('heading', { name: 'Maligayang pagbabalik' })
+    expect(document.title).toBe('Mag-log in · Daloy')
+  })
+
+  it('says Mga Proyekto when there is no project yet', async () => {
+    api.listProjects.mockResolvedValue([])
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Wala pang proyekto' })
+    expect(document.title).toBe('Mga Proyekto · Daloy')
+  })
+
+  it('says so when choosing a new password', async () => {
+    window.history.replaceState(null, '', `/#reset=${'a'.repeat(43)}`)
+    render(<App />)
+    await screen.findByRole('heading', { name: 'Bagong password' })
+    expect(document.title).toBe('Bagong password · Daloy')
+  })
+})
+
 describe('forgot password', () => {
   const TOKEN = 'a'.repeat(43)
   const openResetLink = () => window.history.replaceState(null, '', `/#reset=${TOKEN}`)

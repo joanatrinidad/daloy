@@ -1,18 +1,23 @@
 import { useState } from 'react'
+import { usePageTitle } from './pageTitle'
 import { BaybayinMark } from './ui'
 
+// tab: what the browser tab says
 const MODES = {
   login: {
+    tab: 'Mag-log in',
     title: 'Maligayang pagbabalik',
     sub: 'Mag-log in para makita ang iyong mga proyekto.',
     submit: 'Mag-log in',
   },
   create: {
+    tab: 'Gumawa ng account',
     title: 'Gumawa ng account',
     sub: 'Gumawa ng account para maitago ang iyong mga proyekto.',
     submit: 'Gumawa ng account',
   },
   forgot: {
+    tab: 'Nakalimutan ang password',
     title: 'Nakalimutan ang password?',
     sub: 'Ilagay ang email ng iyong account at padadalhan ka namin ng link para pumili ng bagong password.',
     submit: 'Ipadala ang reset link',
@@ -41,6 +46,7 @@ export default function LoginScreen({ notice, invite = null, initialMode = 'logi
   const [sentTo, setSentTo] = useState(null)
 
   const text = MODES[mode]
+  usePageTitle(text.tab)
   const creating = mode === 'create'
 
   const submit = async (e) => {

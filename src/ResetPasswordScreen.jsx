@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { usePageTitle } from './pageTitle'
 import { BaybayinMark } from './ui'
 
 // Shown when the app is opened from a "forgot password" link.
@@ -6,6 +7,7 @@ import { BaybayinMark } from './ui'
 // logged in), or throws an error whose message is shown above the button.
 // onRequestNew: go to the screen that sends a new link.
 export default function ResetPasswordScreen({ onReset, onRequestNew }) {
+  usePageTitle('Bagong password')
   const [password, setPassword] = useState('')
   const [error, setError] = useState(null)
   const [busy, setBusy] = useState(false)

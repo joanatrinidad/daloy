@@ -1,7 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from './api'
 
-// Who is logged in.
+// Tabs of this browser share the login cookie. Each tells the others here when
+// it logs in ('signedIn') or out ('signedOut'), so they follow without a reload.
+export const AUTH_CHANNEL = 'daloy-auth'
+
+// Who is logged in, in step with the browser's other tabs.
 //
 // Returns { status, user, notice, offlineReason, retry, login, register,
 //           forgotPassword, resetPassword, updateName, updatePhoto, logout,
@@ -21,13 +25,20 @@ export function useAuth() {
   const [notice, setNotice] = useState(null)
   const [offlineReason, setOfflineReason] = useState(null)
 
+  // Goes up when the login changes, so a slower answer about who was logged in
+  // before that is ignored
+  const round = useRef(0)
+  const channel = useRef(null)
+
   const signedIn = useCallback(({ user }) => {
+    round.current++
     setUser(user)
     setNotice(null)
     setStatus('signedIn')
   }, [])
 
   const signedOut = useCallback((message = null) => {
+    round.current++
     setUser(null)
     setNotice(message)
     setStatus('signedOut')
@@ -43,10 +54,39 @@ export function useAuth() {
     [signedOut],
   )
 
+  // Asks the server who is logged in
+  const check = useCallback(() => {
+    const myRound = ++round.current
+    const ifCurrent = (show) => (answer) => {
+      if (myRound === round.current) show(answer)
+    }
+    return api.me().then(ifCurrent(signedIn), ifCurrent(failed))
+  }, [signedIn, failed])
+
   // On first load: is this browser already logged in (has a valid cookie)?
   useEffect(() => {
-    api.me().then(signedIn, failed)
-  }, [signedIn, failed])
+    check()
+  }, [check])
+
+  // Another tab logged in or out. After a login, the server says who it is.
+  useEffect(() => {
+    const tabs = new BroadcastChannel(AUTH_CHANNEL)
+    tabs.onmessage = ({ data }) => {
+      if (data === 'signedOut') signedOut()
+      if (data === 'signedIn') check()
+    }
+    channel.current = tabs
+    return () => {
+      channel.current = null
+      tabs.close()
+    }
+  }, [check, signedOut])
+
+  // This tab logged in: show it here and in the other tabs
+  const loggedIn = (answer) => {
+    signedIn(answer)
+    channel.current?.postMessage('signedIn')
+  }
 
   return {
     status,
@@ -55,10 +95,10 @@ export function useAuth() {
     offlineReason,
     retry: () => {
       setStatus('checking')
-      return api.me().then(signedIn, failed)
+      return check()
     },
-    login: async (email, password, remember = true) => signedIn(await api.login(email, password, remember)),
-    register: async (email, password, name = '') => signedIn(await api.register(email, password, name)),
+    login: async (email, password, remember = true) => loggedIn(await api.login(email, password, remember)),
+    register: async (email, password, name = '') => loggedIn(await api.register(email, password, name)),
     // Changes the name others see; throws an ApiError the form shows
     updateName: async (name) => setUser((await api.updateMe(name)).user),
     // Sets the profile photo: a data: URL uploads a new one, user.previousPhoto
@@ -73,10 +113,11 @@ export function useAuth() {
       setUser((await save()).user)
     },
     forgotPassword: (email) => api.forgotPassword(email),
-    resetPassword: async (token, password) => signedIn(await api.resetPassword(token, password)),
+    resetPassword: async (token, password) => loggedIn(await api.resetPassword(token, password)),
     logout: async () => {
       await api.logout()
       signedOut()
+      channel.current?.postMessage('signedOut')
     },
     // The server stopped accepting the session (expired, or logged out elsewhere)
     sessionEnded: () => signedOut('Natapos na ang iyong session. Mag-log in muli.'),

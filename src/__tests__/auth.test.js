@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import { act, renderHook, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApiError, api } from '../api'
-import { useAuth } from '../auth'
+import { AUTH_CHANNEL, useAuth } from '../auth'
 
 vi.mock('../api', async (importOriginal) => {
   const actual = await importOriginal()
@@ -29,6 +29,9 @@ beforeEach(() => {
   api.me.mockResolvedValue({ user: JOANA })
   api.logout.mockResolvedValue(null)
 })
+
+// Closes each test's tabs, so they don't hear the next test's logins
+afterEach(cleanup)
 
 async function setup() {
   const hook = renderHook(() => useAuth())
@@ -144,5 +147,72 @@ describe('useAuth', () => {
     api.login.mockResolvedValue({ user: JOANA })
     await act(() => auth().login('joana@example.com', 'correct horse'))
     expect(auth().notice).toBeNull()
+  })
+})
+
+// Each setup() is one tab
+describe('useAuth in several tabs', () => {
+  const ANA = { id: 'u2', email: 'ana@example.com' }
+
+  it('logs out the other tabs too', async () => {
+    const one = await setup()
+    const two = await setup()
+    await act(() => one().logout())
+    await waitFor(() => expect(two()).toMatchObject({ status: 'signedOut', user: null, notice: null }))
+    expect(api.logout).toHaveBeenCalledOnce()
+  })
+
+  it('leaves the other tabs signed in when logging out failed', async () => {
+    api.logout.mockRejectedValue(new ApiError(0, 'Hindi maabot ang server'))
+    const heard = vi.fn()
+    const listener = new BroadcastChannel(AUTH_CHANNEL)
+    listener.onmessage = heard
+    const one = await setup()
+    const two = await setup()
+    await expect(act(() => one().logout())).rejects.toThrow('Hindi maabot')
+    await act(() => new Promise((done) => setTimeout(done, 50)))
+    listener.close()
+    expect(heard).not.toHaveBeenCalled()
+    expect(two().status).toBe('signedIn')
+  })
+
+  it.each([
+    ['login', ['joana@example.com', 'correct horse']],
+    ['register', ['joana@example.com', 'correct horse']],
+    ['resetPassword', ['token-from-link', 'new password']],
+  ])('signs in the other tabs after %s', async (name, args) => {
+    api.me.mockRejectedValue(notLoggedIn())
+    const one = await setup()
+    const two = await setup()
+    api[name].mockResolvedValue({ user: JOANA })
+    api.me.mockResolvedValue({ user: JOANA })
+    await act(() => one()[name](...args))
+    await waitFor(() => expect(two()).toMatchObject({ status: 'signedIn', user: JOANA }))
+  })
+
+  it('switches the other tabs to the account that logged in', async () => {
+    const one = await setup()
+    const two = await setup()
+    await act(() => one().logout())
+    api.login.mockResolvedValue({ user: ANA })
+    api.me.mockResolvedValue({ user: ANA })
+    await act(() => one().login('ana@example.com', 'correct horse'))
+    await waitFor(() => expect(two().user).toEqual(ANA))
+  })
+
+  it('ignores a late answer about a login that has since ended', async () => {
+    api.me.mockRejectedValue(notLoggedIn())
+    const one = await setup()
+    const two = await setup()
+    let answer
+    api.me.mockReset().mockReturnValue(new Promise((resolve) => (answer = resolve)))
+    api.login.mockResolvedValue({ user: JOANA })
+    await act(() => one().login('joana@example.com', 'correct horse'))
+    await waitFor(() => expect(api.me).toHaveBeenCalledOnce())
+    await act(() => one().logout())
+    // Time for the logout to reach the other tab
+    await act(() => new Promise((done) => setTimeout(done, 50)))
+    await act(async () => answer({ user: JOANA }))
+    expect(two().status).toBe('signedOut')
   })
 })

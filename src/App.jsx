@@ -4,6 +4,7 @@ import { useAuth } from './auth'
 import Board from './Board'
 import LoginScreen from './LoginScreen'
 import { AccountModal, IssueModal, MembersModal, ProjectModal } from './Modals'
+import { usePageTitle } from './pageTitle'
 import ProjectIcon from './ProjectIcons'
 import ResetPasswordScreen from './ResetPasswordScreen'
 import Scenery from './Scenery'
@@ -273,6 +274,7 @@ function Workspace({
   }, [drawer])
 
   const project = state.projects.find((p) => p.id === state.activeId) ?? null
+  usePageTitle(project?.name ?? 'Mga Proyekto')
 
   const assignees = useMemo(() => {
     if (!project) return []
